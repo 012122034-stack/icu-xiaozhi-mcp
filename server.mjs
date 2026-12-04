@@ -33,7 +33,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.0.0" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.2.0" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -103,6 +103,19 @@ function createServer() {
       const items = (d.berita_rs || []).slice(0, limit);
       if (!items.length) return { content: [{ type: "text", text: "Belum ada berita RS terbaru." }] };
       const text = items.map((n) => `- ${n.title} (${n.date}): ${n.text}`).join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  server.tool(
+    "get_musik_penenang",
+    "Ambil daftar musik penenang untuk ruang tunggu ICU: judul, kategori (Piano / Suara alam / Murottal / Lagu favorit) dan link YouTube untuk diputar streaming. Bukan file mp3. " + guardrailText(),
+    { kategori: z.string().optional().describe("Contoh: Piano, Suara alam, Murottal, atau Lagu favorit") },
+    async ({ kategori }) => {
+      const d = await loadData();
+      const items = (d.musik_penenang || []).filter((m) => !kategori || (m.kategori || "").toLowerCase() === kategori.toLowerCase());
+      if (!items.length) return { content: [{ type: "text", text: "Daftar musik penenang belum diisi. Silakan tanya ke perawat jaga." }] };
+      const text = items.map((m) => `- ${m.judul} (${m.kategori || "Musik"}): ${m.url}`).join("\n");
       return { content: [{ type: "text", text }] };
     }
   );
@@ -182,12 +195,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <div id="rules"></div>
     </div>
     <div class="card">
-      <h2>6 Langkah Cuci Tangan</h2>
-      <div id="steps"></div>
-      <h2 style="margin-top:18px">5 Momen Cuci Tangan</h2>
-      <div id="moments"></div>
-    </div>
-    <div class="card">
       <h2>Berita RS</h2>
       <label for="newsTitle">Judul</label>
       <input type="text" id="newsTitle">
@@ -195,6 +202,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <input type="date" id="newsDate">
       <label for="newsText">Isi berita</label>
       <textarea id="newsText"></textarea>
+    </div>
+    <div class="card">
+      <h2>Musik Penenang</h2>
+      <p class="hint">Daftar link YouTube untuk diputar streaming di ruang tunggu (bukan file mp3). Baris yang judulnya kosong akan diabaikan. Volume pelan saja.</p>
+      <div id="music"></div>
     </div>
     <button id="btnSave" type="submit">Simpan Data Shift</button>
     <button class="secondary" id="btnExport" type="button">Unduh data.json (untuk disimpan ke GitHub)</button>
@@ -237,10 +249,18 @@ function ruleRow(i, r) {
   div.querySelector('[data-f="text"]').value = esc(r.text);
   return div;
 }
-function textRow(label, value) {
+function musicRow(i, m) {
+  m = m || {};
   const div = document.createElement("div");
-  div.innerHTML = "<label>" + label + "</label><input>";
-  div.querySelector("input").value = esc(value);
+  div.className = "bed";
+  div.innerHTML =
+    "<h3>Musik " + (i + 1) + "</h3>" +
+    '<label>Judul</label><input data-f="judul" placeholder="Piano klasik yang tenang">' +
+    '<label>Kategori</label><select data-f="kategori"><option>Piano</option><option>Suara alam</option><option>Murottal</option><option>Lagu favorit</option></select>' +
+    '<label>Link YouTube</label><input data-f="url" placeholder="https://www.youtube.com/watch?v=...">';
+  div.querySelector('[data-f="judul"]').value = esc(m.judul);
+  div.querySelector('[data-f="kategori"]').value = esc(m.kategori) || "Piano";
+  div.querySelector('[data-f="url"]').value = esc(m.url);
   return div;
 }
 async function loadData() {
@@ -252,15 +272,11 @@ async function loadData() {
   $("shift").value = esc(s.shift) || "Pagi";
   $("perawat").value = esc(s.perawat_jaga);
   const beds = $("beds"); beds.innerHTML = "";
-  for (let i = 0; i < 6; i++) beds.appendChild(bedRow(i, (s.pasien || [])[i]));
+  for (let i = 0; i < 12; i++) beds.appendChild(bedRow(i, (s.pasien || [])[i]));
   const rules = $("rules"); rules.innerHTML = "";
-  for (let i = 0; i < 4; i++) rules.appendChild(ruleRow(i, (d.tata_tertib_icu || [])[i]));
-  const steps = $("steps"); steps.innerHTML = "";
-  (d.cuci_tangan_6_langkah || []).forEach((x, i) => steps.appendChild(textRow("Langkah " + (i + 1), x.text)));
-  while (steps.children.length < 6) steps.appendChild(textRow("Langkah " + (steps.children.length + 1), ""));
-  const moments = $("moments"); moments.innerHTML = "";
-  (d.momen_cuci_tangan || []).forEach((x, i) => moments.appendChild(textRow("Momen " + (i + 1), x.text)));
-  while (moments.children.length < 5) moments.appendChild(textRow("Momen " + (moments.children.length + 1), ""));
+  for (let i = 0; i < 6; i++) rules.appendChild(ruleRow(i, (d.tata_tertib_icu || [])[i]));
+  const music = $("music"); music.innerHTML = "";
+  for (let i = 0; i < 12; i++) music.appendChild(musicRow(i, (d.musik_penenang || [])[i]));
   const news = (d.berita_rs || [])[0] || {};
   $("newsTitle").value = esc(news.title);
   $("newsDate").value = esc(news.date);
@@ -299,8 +315,15 @@ $("form").addEventListener("submit", async (e) => {
       const text = row.querySelector('[data-f="text"]').value.trim();
       if (title || text) rules.push({ title, text });
     });
-    const steps = Array.from(document.querySelectorAll("#steps input")).map((el, i) => ({ langkah: i + 1, text: el.value.trim() })).filter(x => x.text);
-    const moments = Array.from(document.querySelectorAll("#moments input")).map((el, i) => ({ momen: i + 1, text: el.value.trim() })).filter(x => x.text);
+    const steps = (old.cuci_tangan_6_langkah || []);
+    const moments = (old.momen_cuci_tangan || []);
+    const music = [];
+    document.querySelectorAll("#music .bed").forEach((row) => {
+      const judul = row.querySelector('[data-f="judul"]').value.trim();
+      const url = row.querySelector('[data-f="url"]').value.trim();
+      if (!judul) return;
+      music.push({ judul, kategori: row.querySelector('[data-f="kategori"]').value, url });
+    });
     const news = [];
     if ($("newsTitle").value.trim() || $("newsText").value.trim()) {
       news.push({ title: $("newsTitle").value.trim(), date: $("newsDate").value, text: $("newsText").value.trim() });
@@ -311,7 +334,8 @@ $("form").addEventListener("submit", async (e) => {
       tata_tertib_icu: rules,
       cuci_tangan_6_langkah: steps,
       momen_cuci_tangan: moments,
-      berita_rs: news
+      berita_rs: news,
+      musik_penenang: music
     };
     const res = await fetch("/dashboard/save", {
       method: "POST",
@@ -382,7 +406,7 @@ app.post("/dashboard/save", async (req, res) => {
       date: String(data.shift_terakhir.date || "").slice(0, 10),
       shift: ["Pagi", "Sore", "Malam"].includes(data.shift_terakhir.shift) ? data.shift_terakhir.shift : "Pagi",
       perawat_jaga: String(data.shift_terakhir.perawat_jaga || "").slice(0, 50),
-      pasien: data.shift_terakhir.pasien.slice(0, 10).map((p) => ({
+      pasien: data.shift_terakhir.pasien.slice(0, 12).map((p) => ({
         bed_code: String(p.bed_code || "").slice(0, 20),
         inisial: String(p.inisial || "").slice(0, 20),
         status: String(p.status || "Stabil").slice(0, 30),
@@ -400,6 +424,11 @@ app.post("/dashboard/save", async (req, res) => {
     momen_cuci_tangan: (data.momen_cuci_tangan || []).slice(0, 5).map((m, i) => ({
       momen: i + 1,
       text: String(m.text || "").slice(0, 200),
+    })),
+    musik_penenang: (data.musik_penenang || []).slice(0, 12).map((m) => ({
+      judul: String(m.judul || "").slice(0, 120),
+      kategori: ["Piano", "Suara alam", "Murottal", "Lagu favorit"].includes(m.kategori) ? m.kategori : "Piano",
+      url: String(m.url || "").slice(0, 200),
     })),
     berita_rs: (data.berita_rs || []).slice(0, 5).map((n) => ({
       title: String(n.title || "").slice(0, 120),

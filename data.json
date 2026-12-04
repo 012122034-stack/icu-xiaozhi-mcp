@@ -1,1 +1,148 @@
-{"berita_rs":[{"date":"2026-12-04","text":"Visi RSUD Koja: Rumah Sehat Untuk Jakarta — RSUD Koja Paripurna, Unggul, dan Berdaya Saing Global. Kontak: (021) 43938478, Jl. Deli No. 4, Koja, Jakarta Utara 14220. Website: rsudkoja.jakarta.go.id","title":"Seputar RSUD Koja"}],"cuci_tangan_6_langkah":[{"langkah":1,"text":"Gosok kedua telapak tangan."},{"langkah":2,"text":"Gosok punggung tangan."},{"langkah":3,"text":"Gosok sela-sela jari."},{"langkah":4,"text":"Gosok buku jari."},{"langkah":5,"text":"Gosok ibu jari."},{"langkah":6,"text":"Gosok ujung jari dan kuku, lalu bilas dan keringkan."}],"momen_cuci_tangan":[{"momen":1,"text":"Sebelum menyentuh pasien."},{"momen":2,"text":"Sebelum prosedur bersih / aseptik."},{"momen":3,"text":"Setelah terpapar cairan tubuh pasien."},{"momen":4,"text":"Setelah menyentuh pasien."},{"momen":5,"text":"Setelah menyentuh lingkungan sekitar pasien."}],"shift_terakhir":{"date":"2026-12-04","pasien":[{"bed_code":"Bed 3","inisial":"Tn. Y","ringkasan":"Kondisi stabil dengan menggunakan obat-obatan dan alat bantu nafas, tanda vital seperti tekanan darah, denyut nadi, saturasi, suhu dan nafas dalam batas normal.","status":"Stabil"}],"perawat_jaga":"Yuli","shift":"Pagi"},"tata_tertib_icu":[{"text":"Jam besuk pukul 17.00-19.00 WIB. Jangan lupa menggunakan masker dan cuci tangan sebelum besuk. Jaga kesopanan saat bertanya kepada staf kami.","title":"Jam besuk"},{"text":"Dilarang foto / video untuk menjaga privasi pasien.","title":"Foto / video"},{"text":"Gunakan masker dan cuci tangan sebelum masuk ICU.","title":"Masker dan cuci tangan"}]}
+{
+  "shift_terakhir": {
+    "date": "2026-12-04",
+    "shift": "Pagi",
+    "perawat_jaga": "Yuli",
+    "pasien": [
+      {
+        "bed_code": "Bed 3",
+        "inisial": "Tn. Y",
+        "status": "Stabil",
+        "ringkasan": "Kondisi stabil dengan menggunakan obat-obatan dan alat bantu nafas, tanda vital seperti tekanan darah, denyut nadi, saturasi, suhu dan nafas dalam batas normal."
+      }
+    ]
+  },
+  "tata_tertib_icu": [
+    {
+      "title": "Jam besuk",
+      "text": "Jam besuk pukul 17.00-19.00 WIB. Jangan lupa menggunakan masker dan cuci tangan sebelum besuk. Jaga kesopanan saat bertanya kepada staf kami."
+    },
+    {
+      "title": "Foto / video",
+      "text": "Dilarang foto / video untuk menjaga privasi pasien."
+    },
+    {
+      "title": "Masker dan cuci tangan",
+      "text": "Gunakan masker dan cuci tangan sebelum masuk ICU."
+    },
+    {
+      "title": "Jumlah pengunjung",
+      "text": "Maksimal 2 orang pengunjung per pasien saat jam besuk."
+    },
+    {
+      "title": "Menjaga ketenangan",
+      "text": "Harap menjaga ketenangan dan tidak berisik di area ICU."
+    },
+    {
+      "title": "Kebersihan ruang tunggu",
+      "text": "Buang sampah pada tempatnya dan jaga kebersihan ruang tunggu."
+    }
+  ],
+  "cuci_tangan_6_langkah": [
+    {
+      "langkah": 1,
+      "text": "Gosok kedua telapak tangan."
+    },
+    {
+      "langkah": 2,
+      "text": "Gosok punggung tangan."
+    },
+    {
+      "langkah": 3,
+      "text": "Gosok sela-sela jari."
+    },
+    {
+      "langkah": 4,
+      "text": "Gosok buku jari."
+    },
+    {
+      "langkah": 5,
+      "text": "Gosok ibu jari."
+    },
+    {
+      "langkah": 6,
+      "text": "Gosok ujung jari dan kuku, lalu bilas dan keringkan."
+    }
+  ],
+  "momen_cuci_tangan": [
+    {
+      "momen": 1,
+      "text": "Sebelum menyentuh pasien."
+    },
+    {
+      "momen": 2,
+      "text": "Sebelum prosedur bersih / aseptik."
+    },
+    {
+      "momen": 3,
+      "text": "Setelah terpapar cairan tubuh pasien."
+    },
+    {
+      "momen": 4,
+      "text": "Setelah menyentuh pasien."
+    },
+    {
+      "momen": 5,
+      "text": "Setelah menyentuh lingkungan sekitar pasien."
+    }
+  ],
+  "musik_penenang": [
+    {
+      "judul": "15 Piano Klasik yang Tenang — Chopin, Debussy, Satie (71 menit)",
+      "kategori": "Piano",
+      "url": "https://www.youtube.com/watch?v=lQw_7XC2Vm4"
+    },
+    {
+      "judul": "Piano Lembut & Hujan — 3 jam, tanpa iklan tengah video",
+      "kategori": "Piano",
+      "url": "https://www.youtube.com/watch?v=zDzfA6RY4_Q"
+    },
+    {
+      "judul": "Piano Penyembuh & Suara Hujan — 10 jam",
+      "kategori": "Piano",
+      "url": "https://www.youtube.com/watch?v=sb5sp_KYhz4"
+    },
+    {
+      "judul": "Hujan Hutan Tropis — 10 jam, tanpa musik",
+      "kategori": "Suara alam",
+      "url": "https://www.youtube.com/watch?v=OHVDdBXJEwE"
+    },
+    {
+      "judul": "Hujan Lebat di Hutan Berkabut — 4 jam",
+      "kategori": "Suara alam",
+      "url": "https://www.youtube.com/watch?v=TiuWzAd5xlA"
+    },
+    {
+      "judul": "Hujan di Taman Jepang & Air Mancur — 3 jam",
+      "kategori": "Suara alam",
+      "url": "https://www.youtube.com/watch?v=BJOoOBzAIWo"
+    },
+    {
+      "judul": "Murottal Penenang — Al-Kahf, Yasin, Ar-Rahman, Al-Waqi'ah, Al-Mulk",
+      "kategori": "Murottal",
+      "url": "https://www.youtube.com/watch?v=Yx6q50M3qXY"
+    },
+    {
+      "judul": "Murottal Pengantar Tidur — Al-Mulk, Yasin, Ar-Rahman, Al-Waqiah",
+      "kategori": "Murottal",
+      "url": "https://www.youtube.com/watch?v=x7e89r4zJZw"
+    },
+    {
+      "judul": "Murottal Juz 30 — Syaikh Abdurrahman As-Sudais",
+      "kategori": "Murottal",
+      "url": "https://www.youtube.com/watch?v=xDisOxnHTPA"
+    },
+    {
+      "judul": "Denny Caknan — Negoro Angin (Official Music Video)",
+      "kategori": "Lagu favorit",
+      "url": "https://www.youtube.com/watch?v=WZYUSaHlGlk"
+    }
+  ],
+  "berita_rs": [
+    {
+      "title": "Seputar RSUD Koja",
+      "date": "2026-12-04",
+      "text": "Visi RSUD Koja: Rumah Sehat Untuk Jakarta — RSUD Koja Paripurna, Unggul, dan Berdaya Saing Global. Kontak: (021) 43938478, Jl. Deli No. 4, Koja, Jakarta Utara 14220. Website: rsudkoja.jakarta.go.id"
+    }
+  ]
+}
