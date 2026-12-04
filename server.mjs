@@ -33,7 +33,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.3.0" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.4.0" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -122,20 +122,21 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <title>Dashboard ICU — RSUD Koja</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f2f5f7; color: #1c2b33; }
-  header { background: #0e7490; color: #fff; padding: 16px; }
-  header h1 { margin: 0; font-size: 20px; }
-  header p { margin: 4px 0 0; font-size: 13px; opacity: .9; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 220px, #f2f5f7 220px); color: #1c2b33; min-height: 100vh; }
+  header { background: linear-gradient(135deg, #0e7490 0%, #0891b2 55%, #2563eb 100%); color: #fff; padding: 22px 16px 20px; box-shadow: 0 2px 12px rgba(14,116,144,.35); }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
+  header p { margin: 6px 0 0; font-size: 13px; opacity: .92; }
   main { max-width: 720px; margin: 0 auto; padding: 16px 12px 40px; }
-  .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .card { background: #fff; border: 1px solid #dbeafe; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(14,116,144,.10); }
   .card h2 { margin: 0 0 12px; font-size: 17px; color: #0e7490; }
   label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
   input, select, textarea { width: 100%; padding: 10px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8,145,178,.15); }
   textarea { min-height: 64px; resize: vertical; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .bed { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #f8fafc; }
-  .bed h3 { margin: 0 0 6px; font-size: 15px; }
-  button { width: 100%; padding: 14px; font-size: 16px; font-weight: 700; color: #fff; background: #0e7490; border: 0; border-radius: 10px; cursor: pointer; }
+  .bed { border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: linear-gradient(180deg, #f0f9ff, #f8fafc); }
+  .bed h3 { margin: 0 0 6px; font-size: 15px; color: #0369a1; }
+  button { width: 100%; padding: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,.30); }
   button.secondary { background: #64748b; margin-top: 8px; }
   button:disabled { opacity: .6; }
   #msg { display: none; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; }
@@ -145,6 +146,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   .wa-btns { display: flex; gap: 8px; margin-top: 10px; }
   .wa-btns button { flex: 1; width: auto; padding: 10px 8px; font-size: 14px; }
   .wa-btns button.visit { background: #475569; }
+  footer { text-align: center; font-size: 12px; color: #64748b; line-height: 1.6; padding: 8px 0 4px; }
   #form { display: none; }
 </style>
 </head>
@@ -156,8 +158,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <main>
   <div id="msg"></div>
   <div class="card" id="login">
-    <h2>Masuk Dashboard</h2>
-    <p class="hint">Masukkan token yang sama seperti <b>MCP_TOKEN</b> di Railway. Token hanya dipakai untuk membuka dan menyimpan data ini.</p>
+    <h2>🔐 Masuk Dashboard</h2>
     <label for="token">Token</label>
     <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off">
     <div style="height:10px"></div>
@@ -165,7 +166,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   </div>
   <form id="form">
     <div class="card">
-      <h2>Shift</h2>
+      <h2>🕐 Shift</h2>
       <div class="row">
         <div><label for="date">Tanggal</label><input type="date" id="date"></div>
         <div><label for="shift">Shift</label>
@@ -176,16 +177,16 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <input type="text" id="perawat" placeholder="Contoh: Yuli">
     </div>
     <div class="card">
-      <h2>Kondisi Pasien per Bed</h2>
+      <h2>🛏️ Kondisi Pasien per Bed</h2>
       <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. Baris yang kode bed-nya kosong akan diabaikan.</p>
       <div id="beds"></div>
     </div>
     <div class="card">
-      <h2>Tata Tertib ICU</h2>
+      <h2>📋 Tata Tertib ICU</h2>
       <div id="rules"></div>
     </div>
     <div class="card">
-      <h2>Berita RS</h2>
+      <h2>📰 Berita RS</h2>
       <label for="newsTitle">Judul</label>
       <input type="text" id="newsTitle">
       <label for="newsDate">Tanggal</label>
@@ -194,9 +195,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <textarea id="newsText"></textarea>
     </div>
     <button id="btnSave" type="submit">Simpan Data Shift</button>
-    <button class="secondary" id="btnExport" type="button">Unduh data.json (untuk disimpan ke GitHub)</button>
-    <p class="hint">Catatan: perubahan di sini langsung dipakai Xiaozhi. Supaya data tidak kembali ke versi lama saat Railway deploy ulang, unduh <b>data.json</b> di atas lalu upload ke GitHub repo <b>icu-xiaozhi-mcp</b> (ganti file lama).</p>
   </form>
+  <footer>Dashboard ICU — RSUD Koja<br>Rumah Sehat Untuk Jakarta</footer>
 </main>
 <script>
 let token = "";
@@ -343,9 +343,6 @@ $("form").addEventListener("submit", async (e) => {
     showMsg("Tersimpan. Xiaozhi sekarang menjawab dari data shift ini.", true);
   } catch (err) { showMsg(err.message, false); }
   btn.disabled = false; btn.textContent = "Simpan Data Shift";
-});
-$("btnExport").addEventListener("click", () => {
-  window.location.href = "/dashboard/export?token=" + encodeURIComponent(token);
 });
 </script>
 </body>
