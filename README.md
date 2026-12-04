@@ -4,12 +4,21 @@ Server ini yang ditempel ke Console Xiaozhi. Prototipe website di Muse
 hanya menjalankan logika tool yang sama di dalam Muse — server inilah
 yang bisa dijangkau Xiaozhi dari internet.
 
-## 1. Isi datanya dulu
+## 1. Isi datanya — lewat Dashboard (paling mudah)
 
-Edit `data.json` tiap shift:
-- `shift_terakhir`: tanggal, shift (Pagi/Siang/Malam), perawat jaga, dan
-  `pasien` per bed: `bed_code` (contoh "Bed 3"), `inisial` (contoh "Tn. U"),
-  `status` (Stabil / Membaik / Perlu pemantauan ketat), `ringkasan` singkat.
+Buka di HP: `https://ALAMAT-KAMU/dashboard`, masukkan token (`MCP_TOKEN`),
+isi kotak-kotaknya (tanggal, shift, perawat jaga, kondisi pasien per bed,
+tata tertib, cuci tangan, berita RS), lalu klik **Simpan Data Shift**.
+Xiaozhi langsung menjawab dari data baru itu.
+
+Catatan: dashboard menyimpan ke `data.json` di server. Supaya data tidak
+kembali ke versi lama saat Railway deploy ulang, klik **Unduh data.json**
+di dashboard lalu upload file itu ke GitHub repo ini (ganti file lama).
+
+Bisa juga edit `data.json` langsung tiap shift (cara lama):
+- `shift_terakhir`: tanggal, shift (Pagi/Sore/Malam), perawat jaga, dan
+  `pasien` per bed: `bed_code` (contoh "Bed 3"), `inisial` (contoh "Tn. Y"),
+  `status` (Stabil / Membaik / Dalam pemantauan / Kritis), `ringkasan` singkat.
 - `tata_tertib_icu`: jam besuk, jumlah pengunjung, larangan, dll.
 - `cuci_tangan_6_langkah` dan `momen_cuci_tangan`: sudah berisi standar
   Kemenkes/WHO, ubah sesuai SOP RS kamu.
@@ -50,24 +59,32 @@ ngrok http 3000
 Pakai alamat `https://....ngrok-free.app` yang muncul. Tutup ngrok,
 alamatnya hilang — jadi ini hanya untuk tes.
 
-**B. Permanen — Render (gratis)**
+**B. Permanen — Railway (gratis, tanpa kartu)**
 1. Upload folder ini ke GitHub.
-2. Di Render: New → Web Service → pilih repo ini.
-3. Build Command: `npm install` — Start Command: `npm start`.
-4. Tambah Environment Variable: `MCP_TOKEN` (isi kata sandi acak).
-5. Setelah deploy, alamatnya contoh: `https://icu-xiaozhi-mcp.onrender.com`
+2. Di Railway: New Project → Deploy from GitHub repo → pilih repo ini.
+3. Tambah Environment Variable: `MCP_TOKEN` (isi kata sandi acak).
+4. Setelah deploy, buat domain di Settings → Networking → Generate Domain.
+   Alamatnya contoh: `https://icu-xiaozhi-mcp-production.up.railway.app`
 
-## 4. Tempel ke Console Xiaozhi
+Catatan: Render dulu sempat dicoba, tapi sekarang minta kartu kredit
+bahkan untuk Free tier, jadi tidak dipakai lagi.
 
-1. Buka Console Xiaozhi (xiaozhi.me), masuk ke perangkat / agen ruang tunggu.
-2. Di bagian MCP / konfigurasi server, tambahkan server baru:
-   - Nama: `icu-waiting-room`
-   - URL: `https://ALAMAT-KAMU/mcp` (ganti ALAMAT-KAMU dengan alamat deploy kamu)
-   - Kalau versi Xiaozhi kamu hanya menerima SSE, pakai `https://ALAMAT-KAMU/sse`
-   - Token: isi `MCP_TOKEN` yang sama, bila kamu mengaktifkannya.
-3. Simpan, lalu cek daftar tool di console — harus muncul 5 tool di atas.
-4. Tes dari perangkat Xiaozhi: "Jam besuk ICU jam berapa?",
-   "Bagaimana kondisi pasien Bed 3?", "Cuci tangan yang benar bagaimana?"
+## 4. Sambungkan ke Xiaozhi — lewat Bridge (wajib)
+
+Console Xiaozhi **tidak punya kolom** untuk menempel alamat MCP server
+eksternal. Yang ada di Console (Configure → Extensions → MCP Endpoint)
+adalah alamat Xiaozhi sendiri (`wss://api.xiaozhi.me/mcp/?token=...`).
+Alamat itu harus diberikan ke program perantara (bridge) yang jalan
+terus-menerus dan menghubungkan Xiaozhi ke server ini.
+
+Bridge-nya ada di repo terpisah: `icu-xiaozhi-bridge`
+(lihat panduannya di sana). Singkatnya: deploy bridge sebagai service
+kedua di Railway, isi Variables `MCP_ENDPOINT` (alamat `wss://...` dari
+Console Xiaozhi) dan `MCP_TOKEN` yang sama, lalu cek log bridge sampai
+muncul `Successfully connected` dan status di Console menjadi `Connected`.
+
+Setelah bridge tersambung, tes dari perangkat Xiaozhi: "Jam besuk ICU jam berapa?",
+"Bagaimana kondisi pasien Bed 3?", "Cuci tangan yang benar bagaimana?"
 
 ## 5. Kalau gagal tersambung, cek ini dulu
 
