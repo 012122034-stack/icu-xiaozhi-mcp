@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: icu-xiaozhi-mcp
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: MCP_TOKEN
+        sync: false
