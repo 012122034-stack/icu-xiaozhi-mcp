@@ -8,7 +8,8 @@
         "bed_code": "Bed 3",
         "inisial": "Tn. Y",
         "status": "Stabil",
-        "ringkasan": "Kondisi stabil dengan menggunakan obat-obatan dan alat bantu nafas, tanda vital seperti tekanan darah, denyut nadi, saturasi, suhu dan nafas dalam batas normal."
+        "ringkasan": "Kondisi stabil dengan menggunakan obat-obatan dan alat bantu nafas, tanda vital seperti tekanan darah, denyut nadi, saturasi, suhu dan nafas dalam batas normal.",
+        "wa_keluarga": ""
       }
     ]
   },
@@ -84,58 +85,6 @@
     {
       "momen": 5,
       "text": "Setelah menyentuh lingkungan sekitar pasien."
-    }
-  ],
-  "musik_penenang": [
-    {
-      "judul": "15 Piano Klasik yang Tenang — Chopin, Debussy, Satie (71 menit)",
-      "kategori": "Piano",
-      "url": "https://www.youtube.com/watch?v=lQw_7XC2Vm4"
-    },
-    {
-      "judul": "Piano Lembut & Hujan — 3 jam, tanpa iklan tengah video",
-      "kategori": "Piano",
-      "url": "https://www.youtube.com/watch?v=zDzfA6RY4_Q"
-    },
-    {
-      "judul": "Piano Penyembuh & Suara Hujan — 10 jam",
-      "kategori": "Piano",
-      "url": "https://www.youtube.com/watch?v=sb5sp_KYhz4"
-    },
-    {
-      "judul": "Hujan Hutan Tropis — 10 jam, tanpa musik",
-      "kategori": "Suara alam",
-      "url": "https://www.youtube.com/watch?v=OHVDdBXJEwE"
-    },
-    {
-      "judul": "Hujan Lebat di Hutan Berkabut — 4 jam",
-      "kategori": "Suara alam",
-      "url": "https://www.youtube.com/watch?v=TiuWzAd5xlA"
-    },
-    {
-      "judul": "Hujan di Taman Jepang & Air Mancur — 3 jam",
-      "kategori": "Suara alam",
-      "url": "https://www.youtube.com/watch?v=BJOoOBzAIWo"
-    },
-    {
-      "judul": "Murottal Penenang — Al-Kahf, Yasin, Ar-Rahman, Al-Waqi'ah, Al-Mulk",
-      "kategori": "Murottal",
-      "url": "https://www.youtube.com/watch?v=Yx6q50M3qXY"
-    },
-    {
-      "judul": "Murottal Pengantar Tidur — Al-Mulk, Yasin, Ar-Rahman, Al-Waqiah",
-      "kategori": "Murottal",
-      "url": "https://www.youtube.com/watch?v=x7e89r4zJZw"
-    },
-    {
-      "judul": "Murottal Juz 30 — Syaikh Abdurrahman As-Sudais",
-      "kategori": "Murottal",
-      "url": "https://www.youtube.com/watch?v=xDisOxnHTPA"
-    },
-    {
-      "judul": "Denny Caknan — Negoro Angin (Official Music Video)",
-      "kategori": "Lagu favorit",
-      "url": "https://www.youtube.com/watch?v=WZYUSaHlGlk"
     }
   ],
   "berita_rs": [
