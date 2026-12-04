@@ -142,7 +142,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   #msg.ok { display: block; background: #dcfce7; color: #166534; }
   #msg.err { display: block; background: #fee2e2; color: #991b1b; }
   .hint { font-size: 13px; color: #64748b; line-height: 1.5; }
-  #login, #form { display: none; }
+  #form { display: none; }
 </style>
 </head>
 <body>
