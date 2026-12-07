@@ -19,7 +19,10 @@ import { z } from "zod";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const TOKEN = process.env.MCP_TOKEN || "";
+// v1.5.2: token di-trim — spasi tak terlihat di awal/akhir nilai MCP_TOKEN
+// di Railway (mudah terjadi saat mengetik di HP) sebelumnya membuat login
+// selalu ditolak, karena dashboard mengirim token tanpa spasi itu.
+const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
   const raw = await readFile(join(__dirname, "data.json"), "utf-8");
@@ -33,7 +36,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.1" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.2" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -577,7 +580,7 @@ app.get("/", (_req, res) => res.redirect("/dashboard"));
 // --- Dashboard perawat: kotak isian di HP, simpan ke data.json ---
 function checkDashboardToken(req, res) {
   if (!TOKEN) return true;
-  const t = req.query.token || req.body?.token || "";
+  const t = String(req.query.token || req.body?.token || "").trim();
   if (t === TOKEN) return true;
   res.status(401).json({ error: "Token salah." });
   return false;
@@ -708,8 +711,8 @@ app.post("/dashboard/save", async (req, res) => {
 
 function checkAuth(req, res) {
   if (!TOKEN) return true;
-  const h = req.headers.authorization || "";
-  if (h === `Bearer ${TOKEN}`) return true;
+  const h = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+  if (h === TOKEN) return true;
   res.status(401).json({ error: "Token MCP tidak cocok." });
   return false;
 }
