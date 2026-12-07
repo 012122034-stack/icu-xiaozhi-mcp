@@ -33,7 +33,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.0" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.1" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -362,9 +362,9 @@ async function loadKepuasan() {
     const k = await res.json();
     let html = "<p><b>Total jawaban: " + k.total + "</b></p>";
     html += "<p>Puas dengan pelayanan — 😊 Puas: " + (k.q1.puas || 0) + " &nbsp; 😐 Cukup: " + (k.q1.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q1.kurang || 0) + "</p>";
-    html += "<p>Terbantu alat Xiaozhi — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q2.kurang || 0) + "</p>";
+    html += "<p>Terbantu alat TKI — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q2.kurang || 0) + "</p>";
     if ((k.latest || []).length) {
-      html += "<p class=\"hint\">Terbaru:</p>" + k.latest.map((e) => "<p class=\"hint\">" + esc(e.waktu) + " — pelayanan: " + esc(e.q1) + ", Xiaozhi: " + esc(e.q2) + "</p>").join("");
+      html += "<p class=\"hint\">Terbaru:</p>" + k.latest.map((e) => "<p class=\"hint\">" + esc(e.waktu) + " — pelayanan: " + esc(e.q1) + ", TKI: " + esc(e.q2) + "</p>").join("");
     }
     box.innerHTML = html;
     $("kepuasanCard").style.display = "block";
@@ -521,7 +521,7 @@ function keluargaPage(d) {
       <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup</button>
       <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang</button>
     </div>
-    <p class="q">2. Apakah Anda terbantu dengan adanya alat Xiaozhi?</p>
+    <p class="q">2. Apakah Anda terbantu dengan adanya alat TKI (Teman Keluarga ICU)?</p>
     <div class="faces" id="faces2">
       <button type="button" data-v="terbantu"><span class="emo">😊</span>Sangat terbantu</button>
       <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup terbantu</button>
@@ -646,7 +646,7 @@ app.get("/dashboard/kepuasan", async (req, res) => {
 app.get("/dashboard/kepuasan.csv", async (req, res) => {
   if (!checkDashboardToken(req, res)) return;
   const list = await loadKepuasan();
-  const csv = "waktu,kepuasan_pelayanan,terbantu_xiaozhi\n" + list.map((e) => `${e.waktu},${e.q1},${e.q2}`).join("\n");
+  const csv = "waktu,kepuasan_pelayanan,terbantu_tki\n" + list.map((e) => `${e.waktu},${e.q1},${e.q2}`).join("\n");
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="kepuasan-keluarga.csv"');
   res.send(csv);
