@@ -22,6 +22,10 @@ const PORT = Number(process.env.PORT || 3000);
 // v1.5.2: token di-trim — spasi tak terlihat di awal/akhir nilai MCP_TOKEN
 // di Railway (mudah terjadi saat mengetik di HP) sebelumnya membuat login
 // selalu ditolak, karena dashboard mengirim token tanpa spasi itu.
+// v1.5.3: tombol Lihat token + hitungan karakter di kartu masuk, dan pesan
+// error 401 menyebut panjang token yang dimasukkan — supaya bisa dicek
+// apakah yang diketik/tempel sudah sama dengan yang dimaksud (mis. token
+// lama yang terisi otomatis, atau tempelan yang gagal).
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
@@ -36,7 +40,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.2" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.3" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -189,6 +193,10 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     <h2>🔐 Masuk</h2>
     <label for="token">Token</label>
     <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px">
+      <button id="btnShowToken" type="button" style="flex:0 0 auto;padding:6px 10px;font-size:14px">👁 Lihat token</button>
+      <span id="tokenLen" class="hint" style="margin:0"></span>
+    </div>
     <div style="height:10px"></div>
     <button id="btnLogin" type="button">Masuk</button>
   </div>
@@ -336,7 +344,7 @@ function infoRow(i, it) {
 }
 async function loadData() {
   const res = await fetch("/dashboard/data?token=" + encodeURIComponent(token));
-  if (!res.ok) throw new Error("Token salah atau server bermasalah (" + res.status + ").");
+  if (!res.ok) throw new Error(res.status === 401 ? "Token salah (401). Token yang dimasukkan: " + token.trim().length + " karakter." : "Gagal memuat data: " + res.status);
   const d = await res.json();
   const s = d.shift_terakhir || {};
   $("date").value = esc(s.date);
@@ -378,6 +386,16 @@ async function loadKepuasan() {
 }
 $("btnKepuasanCsv").addEventListener("click", () => {
   window.location.href = "/dashboard/kepuasan.csv?token=" + encodeURIComponent(token);
+});
+$("btnShowToken").addEventListener("click", () => {
+  const f = $("token");
+  const show = f.type === "password";
+  f.type = show ? "text" : "password";
+  $("btnShowToken").textContent = show ? "🙈 Sembunyikan" : "👁 Lihat token";
+});
+$("token").addEventListener("input", () => {
+  const n = $("token").value.trim().length;
+  $("tokenLen").textContent = n ? n + " karakter" : "";
 });
 $("btnLogin").addEventListener("click", async () => {
   token = $("token").value.trim();
