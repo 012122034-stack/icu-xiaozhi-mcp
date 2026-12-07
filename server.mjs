@@ -33,7 +33,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.4.0" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.0" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -107,6 +107,32 @@ function createServer() {
     }
   );
 
+  server.tool(
+    "get_lokasi_ruangan",
+    "Ambil lokasi ruangan di sekitar ICU: mushola, toilet, kantin, tempat istirahat, parkir, dan air minum. " + guardrailText(),
+    {},
+    async () => {
+      const d = await loadData();
+      const rows = (d.lokasi_ruangan || []).filter((r) => (r.text || "").trim());
+      const text = rows.map((r) => `- ${r.title}: ${r.text}`).join("\n")
+        || "Lokasi ruangan belum diisi. Silakan tanya ke perawat jaga.";
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  server.tool(
+    "get_infografis_kesehatan",
+    "Ambil daftar infografis kesehatan: judul dan keterangan singkatnya. " + guardrailText(),
+    {},
+    async () => {
+      const d = await loadData();
+      const items = (d.infografis_kesehatan || []).filter((it) => (it.judul || "").trim());
+      const text = items.map((it) => `- ${it.judul}: ${it.keterangan || ""}`).join("\n")
+        || "Belum ada infografis kesehatan.";
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
   return server;
 }
 
@@ -119,7 +145,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashboard ICU — RSUD Koja</title>
+<title>ICU — RSUD Koja</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 220px, #f2f5f7 220px); color: #1c2b33; min-height: 100vh; }
@@ -152,17 +178,16 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>Dashboard ICU — RSUD Koja</h1>
-  <p>Isi data tiap shift. Setelah disimpan, Xiaozhi di ruang tunggu langsung menjawab dari data ini.</p>
+  <h1>ICU — RSUD Koja</h1>
 </header>
 <main>
   <div id="msg"></div>
   <div class="card" id="login">
-    <h2>🔐 Masuk Dashboard</h2>
+    <h2>🔐 Masuk</h2>
     <label for="token">Token</label>
     <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off">
     <div style="height:10px"></div>
-    <button id="btnLogin" type="button">Buka Dashboard</button>
+    <button id="btnLogin" type="button">Masuk</button>
   </div>
   <form id="form">
     <div class="card">
@@ -186,6 +211,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <div id="rules"></div>
     </div>
     <div class="card">
+      <h2>📍 Lokasi Ruangan</h2>
+      <p class="hint">Lokasi ruangan di sekitar ICU (mushola, toilet, kantin, parkir, dll). Baris yang isinya kosong tidak ditampilkan ke keluarga.</p>
+      <div id="lokasi"></div>
+    </div>
+    <div class="card">
       <h2>📰 Berita RS</h2>
       <label for="newsTitle">Judul</label>
       <input type="text" id="newsTitle">
@@ -194,9 +224,19 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <label for="newsText">Isi berita</label>
       <textarea id="newsText"></textarea>
     </div>
+    <div class="card">
+      <h2>🖼️ Infografis Kesehatan</h2>
+      <p class="hint">Tempel link gambar infografis (misalnya dari Google Drive yang sudah dibagikan "Siapa saja yang memiliki link"). Judul dan keterangan akan dibacakan Xiaozhi dan ditampilkan di halaman keluarga.</p>
+      <div id="infografis"></div>
+    </div>
     <button id="btnSave" type="submit">Simpan Data Shift</button>
   </form>
-  <footer>Dashboard ICU — RSUD Koja<br>Rumah Sehat Untuk Jakarta</footer>
+  <div class="card" id="kepuasanCard" style="display:none">
+    <h2>😊 Hasil Kepuasan Keluarga</h2>
+    <div id="kepuasanSummary"><p class="hint">Memuat...</p></div>
+    <button class="secondary" id="btnKepuasanCsv" type="button">Unduh Hasil (CSV untuk Spreadsheet)</button>
+  </div>
+  <footer>ICU — RSUD Koja<br>Rumah Sehat Untuk Jakarta</footer>
 </main>
 <script>
 let token = "";
@@ -231,7 +271,7 @@ function openWa(kind, row) {
   if (kind === "call") {
     msg = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", mohon segera masuk ke ruang ICU untuk menerima penjelasan dari dokter/perawat jaga. Terima kasih.";
   } else {
-    msg = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", " + jamBesukText() + " Mohon gunakan masker dan cuci tangan sebelum masuk, maksimal 2 orang pengunjung per pasien, dan dilarang foto/video. Terima kasih.";
+    msg = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", " + jamBesukText() + " Mohon gunakan masker dan cuci tangan sebelum masuk, maksimal 1 orang pengunjung bergantian per pasien, dan dilarang foto/video. Terima kasih.";
   }
   window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(msg), "_blank");
 }
@@ -267,6 +307,30 @@ function ruleRow(i, r) {
   div.querySelector('[data-f="text"]').value = esc(r.text);
   return div;
 }
+const LOKASI_DEFAULT = ["Mushola", "Toilet", "Kantin", "Tempat istirahat", "Parkir", "Air minum"];
+function lokasiRow(i, r) {
+  r = r || {};
+  const div = document.createElement("div");
+  div.innerHTML =
+    '<label>Lokasi ' + (i + 1) + ' — nama ruangan</label><input data-f="title" placeholder="Mushola">' +
+    '<label>Lokasi / keterangan</label><input data-f="text" placeholder="Contoh: Lantai 6, di samping ruang tunggu.">';
+  div.querySelector('[data-f="title"]').value = esc(r.title) || LOKASI_DEFAULT[i] || "";
+  div.querySelector('[data-f="text"]').value = esc(r.text);
+  return div;
+}
+function infoRow(i, it) {
+  it = it || {};
+  const div = document.createElement("div");
+  div.style.cssText = "border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px;background:#f8fafc";
+  div.innerHTML =
+    '<label>Infografis ' + (i + 1) + ' — judul</label><input data-f="judul" placeholder="Contoh: 6 Langkah Cuci Tangan">' +
+    '<label>Link gambar</label><input data-f="link" inputmode="url" placeholder="https://...">' +
+    '<label>Keterangan singkat</label><textarea data-f="keterangan" placeholder="Penjelasan singkat infografis ini."></textarea>';
+  div.querySelector('[data-f="judul"]').value = esc(it.judul);
+  div.querySelector('[data-f="link"]').value = esc(it.link);
+  div.querySelector('[data-f="keterangan"]').value = esc(it.keterangan);
+  return div;
+}
 async function loadData() {
   const res = await fetch("/dashboard/data?token=" + encodeURIComponent(token));
   if (!res.ok) throw new Error("Token salah atau server bermasalah (" + res.status + ").");
@@ -279,12 +343,39 @@ async function loadData() {
   for (let i = 0; i < 12; i++) beds.appendChild(bedRow(i, (s.pasien || [])[i]));
   const rules = $("rules"); rules.innerHTML = "";
   for (let i = 0; i < 6; i++) rules.appendChild(ruleRow(i, (d.tata_tertib_icu || [])[i]));
+  const lok = $("lokasi"); lok.innerHTML = "";
+  for (let i = 0; i < 6; i++) lok.appendChild(lokasiRow(i, (d.lokasi_ruangan || [])[i]));
+  const inf = $("infografis"); inf.innerHTML = "";
+  for (let i = 0; i < 4; i++) inf.appendChild(infoRow(i, (d.infografis_kesehatan || [])[i]));
   const news = (d.berita_rs || [])[0] || {};
   $("newsTitle").value = esc(news.title);
   $("newsDate").value = esc(news.date);
   $("newsText").value = esc(news.text);
   window._oldData = d;
+  loadKepuasan();
 }
+async function loadKepuasan() {
+  const box = $("kepuasanSummary");
+  try {
+    const res = await fetch("/dashboard/kepuasan?token=" + encodeURIComponent(token));
+    if (!res.ok) throw new Error();
+    const k = await res.json();
+    let html = "<p><b>Total jawaban: " + k.total + "</b></p>";
+    html += "<p>Puas dengan pelayanan — 😊 Puas: " + (k.q1.puas || 0) + " &nbsp; 😐 Cukup: " + (k.q1.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q1.kurang || 0) + "</p>";
+    html += "<p>Terbantu alat Xiaozhi — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q2.kurang || 0) + "</p>";
+    if ((k.latest || []).length) {
+      html += "<p class=\"hint\">Terbaru:</p>" + k.latest.map((e) => "<p class=\"hint\">" + esc(e.waktu) + " — pelayanan: " + esc(e.q1) + ", Xiaozhi: " + esc(e.q2) + "</p>").join("");
+    }
+    box.innerHTML = html;
+    $("kepuasanCard").style.display = "block";
+  } catch (e) {
+    box.innerHTML = "<p class=\"hint\">Belum ada jawaban kepuasan.</p>";
+    $("kepuasanCard").style.display = "block";
+  }
+}
+$("btnKepuasanCsv").addEventListener("click", () => {
+  window.location.href = "/dashboard/kepuasan.csv?token=" + encodeURIComponent(token);
+});
 $("btnLogin").addEventListener("click", async () => {
   token = $("token").value.trim();
   if (!token) { showMsg("Masukkan token dulu.", false); return; }
@@ -292,7 +383,6 @@ $("btnLogin").addEventListener("click", async () => {
     await loadData();
     $("login").style.display = "none";
     $("form").style.display = "block";
-    showMsg("Dashboard terbuka. Data yang tampil adalah data shift terakhir.", true);
   } catch (e) { showMsg(e.message, false); }
 });
 $("form").addEventListener("submit", async (e) => {
@@ -318,6 +408,19 @@ $("form").addEventListener("submit", async (e) => {
       const text = row.querySelector('[data-f="text"]').value.trim();
       if (title || text) rules.push({ title, text });
     });
+    const lokasi = [];
+    document.querySelectorAll("#lokasi > div").forEach((row) => {
+      const title = row.querySelector('[data-f="title"]').value.trim();
+      const text = row.querySelector('[data-f="text"]').value.trim();
+      if (title || text) lokasi.push({ title, text });
+    });
+    const infografis = [];
+    document.querySelectorAll("#infografis > div").forEach((row) => {
+      const judul = row.querySelector('[data-f="judul"]').value.trim();
+      const link = row.querySelector('[data-f="link"]').value.trim();
+      const keterangan = row.querySelector('[data-f="keterangan"]').value.trim();
+      if (judul || link || keterangan) infografis.push({ judul, link, keterangan });
+    });
     const steps = (old.cuci_tangan_6_langkah || []);
     const moments = (old.momen_cuci_tangan || []);
     const news = [];
@@ -328,9 +431,11 @@ $("form").addEventListener("submit", async (e) => {
     const data = {
       shift_terakhir: { date: $("date").value, shift: $("shift").value, perawat_jaga: $("perawat").value.trim(), pasien },
       tata_tertib_icu: rules,
+      lokasi_ruangan: lokasi,
       cuci_tangan_6_langkah: steps,
       momen_cuci_tangan: moments,
-      berita_rs: news
+      berita_rs: news,
+      infografis_kesehatan: infografis
     };
     const res = await fetch("/dashboard/save", {
       method: "POST",
@@ -347,6 +452,118 @@ $("form").addEventListener("submit", async (e) => {
 </script>
 </body>
 </html>`;
+
+// --- Halaman keluarga (publik, tanpa token): info ICU + kepuasan ---
+// Menampilkan data singkat pasien (kode bed / inisial saja), tata tertib,
+// lokasi ruangan, berita RS, infografis, dan penilaian kepuasan keluarga.
+function escHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function keluargaPage(d) {
+  const s = d.shift_terakhir || {};
+  const pasien = (s.pasien || []).map((p) => `
+    <div class="bed"><b>${escHtml(p.bed_code)} (${escHtml(p.inisial)})</b>
+    <span class="status">${escHtml(p.status)}</span>
+    <p>${escHtml(p.ringkasan)}</p></div>`).join("") || "<p>Data pasien shift ini belum tersedia.</p>";
+  const rules = (d.tata_tertib_icu || []).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Belum ada tata tertib.</li>";
+  const lokasi = (d.lokasi_ruangan || []).filter((r) => (r.text || "").trim()).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Lokasi ruangan belum diisi. Silakan tanya ke perawat jaga.</li>";
+  const berita = (d.berita_rs || []).map((n) => `<div class="news"><b>${escHtml(n.title)}</b> (${escHtml(n.date)})<p>${escHtml(n.text)}</p></div>`).join("") || "<p>Belum ada berita RS.</p>";
+  const info = (d.infografis_kesehatan || []).filter((it) => (it.judul || "").trim()).map((it) => `
+    <div class="info">${it.link && /^https?:\/\//.test(it.link) ? `<img src="${escHtml(it.link)}" alt="${escHtml(it.judul)}">` : ""}
+    <b>${escHtml(it.judul)}</b><p>${escHtml(it.keterangan)}</p></div>`).join("") || "<p>Belum ada infografis kesehatan.</p>";
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informasi ICU — RSUD Koja</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 220px, #f2f5f7 220px); color: #1c2b33; min-height: 100vh; }
+  header { background: linear-gradient(135deg, #0e7490 0%, #0891b2 55%, #2563eb 100%); color: #fff; padding: 22px 16px 20px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 6px 0 0; font-size: 13px; opacity: .92; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px 12px 40px; }
+  .card { background: #fff; border: 1px solid #dbeafe; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(14,116,144,.10); }
+  .card h2 { margin: 0 0 12px; font-size: 17px; color: #0e7490; }
+  .bed { border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: linear-gradient(180deg, #f0f9ff, #f8fafc); }
+  .bed p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+  .status { float: right; background: #dcfce7; color: #166534; border-radius: 20px; padding: 2px 10px; font-size: 13px; }
+  ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14px; }
+  .news p, .info p { margin: 4px 0 12px; font-size: 14px; line-height: 1.5; }
+  .info img { width: 100%; border-radius: 10px; margin-bottom: 6px; }
+  .faces { display: flex; gap: 10px; }
+  .faces button { flex: 1; padding: 12px 4px; font-size: 15px; background: #f0f9ff; border: 2px solid #bae6fd; border-radius: 12px; cursor: pointer; color: #1c2b33; }
+  .faces button .emo { font-size: 34px; display: block; }
+  .faces button.picked { border-color: #0891b2; background: #cffafe; }
+  #btnKirim { width: 100%; padding: 14px; margin-top: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; }
+  #btnKirim:disabled { opacity: .5; }
+  #thanks { display: none; padding: 12px; border-radius: 10px; background: #dcfce7; color: #166534; font-size: 14px; margin-top: 12px; }
+  .q { font-weight: 600; font-size: 14px; margin: 14px 0 8px; }
+  footer { text-align: center; font-size: 12px; color: #64748b; line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Informasi ICU — RSUD Koja</h1>
+  <p>Data shift terakhir: ${escHtml(s.shift || "-")}, ${escHtml(s.date || "-")} • Perawat jaga: ${escHtml(s.perawat_jaga || "-")}</p>
+</header>
+<main>
+  <div class="card"><h2>🛏️ Kondisi Pasien</h2>${pasien}</div>
+  <div class="card"><h2>📋 Tata Tertib ICU</h2><ul>${rules}</ul></div>
+  <div class="card"><h2>📍 Lokasi Ruangan</h2><ul>${lokasi}</ul></div>
+  <div class="card"><h2>📰 Berita RS</h2>${berita}</div>
+  <div class="card"><h2>🖼️ Infografis Kesehatan</h2>${info}</div>
+  <div class="card"><h2>😊 Kepuasan Keluarga</h2>
+    <p class="q">1. Apakah Anda puas dengan pelayanan kami?</p>
+    <div class="faces" id="faces1">
+      <button type="button" data-v="puas"><span class="emo">😊</span>Puas</button>
+      <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup</button>
+      <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang</button>
+    </div>
+    <p class="q">2. Apakah Anda terbantu dengan adanya alat Xiaozhi?</p>
+    <div class="faces" id="faces2">
+      <button type="button" data-v="terbantu"><span class="emo">😊</span>Sangat terbantu</button>
+      <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup terbantu</button>
+      <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang terbantu</button>
+    </div>
+    <button id="btnKirim" disabled>Kirim Penilaian</button>
+    <div id="thanks">Terima kasih atas penilaian Anda. 🙏</div>
+  </div>
+  <footer>RSUD Koja — Rumah Sehat Untuk Jakarta<br>Halaman ini hanya menampilkan data singkat. Untuk obat, diagnosis, atau keputusan medis, silakan tanya langsung ke perawat / dokter jaga.</footer>
+</main>
+<script>
+const pick = { q1: "", q2: "" };
+function bindFaces(id, key) {
+  document.querySelectorAll("#" + id + " button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#" + id + " button").forEach((x) => x.classList.remove("picked"));
+      b.classList.add("picked");
+      pick[key] = b.dataset.v;
+      document.getElementById("btnKirim").disabled = !(pick.q1 && pick.q2);
+    });
+  });
+}
+bindFaces("faces1", "q1");
+bindFaces("faces2", "q2");
+document.getElementById("btnKirim").addEventListener("click", async () => {
+  const btn = document.getElementById("btnKirim");
+  btn.disabled = true; btn.textContent = "Mengirim...";
+  try {
+    const res = await fetch("/keluarga/kepuasan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pick) });
+    if (!res.ok) throw new Error();
+    document.getElementById("thanks").style.display = "block";
+    btn.style.display = "none";
+    document.querySelectorAll(".faces button").forEach((b) => b.disabled = true);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Kirim Penilaian";
+    alert("Gagal mengirim. Coba lagi.");
+  }
+});
+</script>
+</body>
+</html>`;
+}
 
 const app = express();
 app.use(express.json());
@@ -386,6 +603,54 @@ app.get("/dashboard/export", async (req, res) => {
     res.status(500).json({ error: "data.json tidak bisa dibaca." });
   }
 });
+
+// --- Halaman keluarga (publik) + kepuasan keluarga ---
+const KEPUASAN_FILE = join(__dirname, "kepuasan.json");
+async function loadKepuasan() {
+  try {
+    const list = JSON.parse(await readFile(KEPUASAN_FILE, "utf-8"));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+app.get("/keluarga", async (_req, res) => {
+  try {
+    res.type("html").send(keluargaPage(await loadData()));
+  } catch {
+    res.status(500).send("Data tidak bisa dibaca.");
+  }
+});
+app.post("/keluarga/kepuasan", async (req, res) => {
+  const q1 = req.body?.q1, q2 = req.body?.q2;
+  if (!["puas", "cukup", "kurang"].includes(q1) || !["terbantu", "cukup", "kurang"].includes(q2)) {
+    return res.status(400).json({ error: "Jawaban tidak valid." });
+  }
+  try {
+    const list = await loadKepuasan();
+    list.push({ waktu: new Date().toISOString(), q1, q2 });
+    await writeFile(KEPUASAN_FILE, JSON.stringify(list.slice(-1000), null, 2), "utf-8");
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: "Gagal menyimpan jawaban." });
+  }
+});
+app.get("/dashboard/kepuasan", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const list = await loadKepuasan();
+  const q1 = { puas: 0, cukup: 0, kurang: 0 };
+  const q2 = { terbantu: 0, cukup: 0, kurang: 0 };
+  list.forEach((e) => { if (e.q1 in q1) q1[e.q1]++; if (e.q2 in q2) q2[e.q2]++; });
+  res.json({ total: list.length, q1, q2, latest: list.slice(-10).reverse() });
+});
+app.get("/dashboard/kepuasan.csv", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const list = await loadKepuasan();
+  const csv = "waktu,kepuasan_pelayanan,terbantu_xiaozhi\n" + list.map((e) => `${e.waktu},${e.q1},${e.q2}`).join("\n");
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="kepuasan-keluarga.csv"');
+  res.send(csv);
+});
 app.post("/dashboard/save", async (req, res) => {
   if (!checkDashboardToken(req, res)) return;
   const data = req.body?.data;
@@ -410,6 +675,10 @@ app.post("/dashboard/save", async (req, res) => {
       title: String(r.title || "").slice(0, 80),
       text: String(r.text || "").slice(0, 500),
     })),
+    lokasi_ruangan: (data.lokasi_ruangan || []).slice(0, 10).map((r) => ({
+      title: String(r.title || "").slice(0, 80),
+      text: String(r.text || "").slice(0, 500),
+    })),
     cuci_tangan_6_langkah: (data.cuci_tangan_6_langkah || []).slice(0, 6).map((s, i) => ({
       langkah: i + 1,
       text: String(s.text || "").slice(0, 200),
@@ -422,6 +691,11 @@ app.post("/dashboard/save", async (req, res) => {
       title: String(n.title || "").slice(0, 120),
       date: String(n.date || "").slice(0, 10),
       text: String(n.text || "").slice(0, 1000),
+    })),
+    infografis_kesehatan: (data.infografis_kesehatan || []).slice(0, 10).map((it) => ({
+      judul: String(it.judul || "").slice(0, 120),
+      link: String(it.link || "").slice(0, 500),
+      keterangan: String(it.keterangan || "").slice(0, 500),
     })),
   };
   try {
@@ -474,6 +748,7 @@ app.listen(PORT, () => {
   console.log(`  Streamable HTTP: POST http://localhost:${PORT}/mcp`);
   console.log(`  SSE            : GET  http://localhost:${PORT}/sse`);
   console.log(`  Dashboard      : GET  http://localhost:${PORT}/dashboard`);
+  console.log(`  Keluarga       : GET  http://localhost:${PORT}/keluarga`);
   console.log(`  Health         : GET  http://localhost:${PORT}/health`);
   console.log(TOKEN ? "  Auth: token aktif" : "  Auth: tanpa token (isi MCP_TOKEN di .env untuk mengaktifkan)");
 });
