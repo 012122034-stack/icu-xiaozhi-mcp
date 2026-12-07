@@ -26,6 +26,11 @@ const PORT = Number(process.env.PORT || 3000);
 // error 401 menyebut panjang token yang dimasukkan — supaya bisa dicek
 // apakah yang diketik/tempel sudah sama dengan yang dimaksud (mis. token
 // lama yang terisi otomatis, atau tempelan yang gagal).
+// v1.5.4: PERBAIKAN PENTING — dua baris di loadKepuasan memakai "<p class=\"hint\">"
+// di dalam template literal, sehingga saat disajikan ke browser tanda kutipnya
+// menjadi "<p class="hint">" dan SELURUH script dashboard gagal dibaca
+// (tombol Masuk dan Lihat token mati total). Sejak v1.5.0 login mustahil
+// apa pun tokennya. Sekarang memakai tanda kutip tunggal '...'.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
@@ -40,7 +45,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.3" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.4" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -375,12 +380,12 @@ async function loadKepuasan() {
     html += "<p>Puas dengan pelayanan — 😊 Puas: " + (k.q1.puas || 0) + " &nbsp; 😐 Cukup: " + (k.q1.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q1.kurang || 0) + "</p>";
     html += "<p>Terbantu alat TKI — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q2.kurang || 0) + "</p>";
     if ((k.latest || []).length) {
-      html += "<p class=\"hint\">Terbaru:</p>" + k.latest.map((e) => "<p class=\"hint\">" + esc(e.waktu) + " — pelayanan: " + esc(e.q1) + ", TKI: " + esc(e.q2) + "</p>").join("");
+      html += '<p class="hint">Terbaru:</p>' + k.latest.map((e) => '<p class="hint">' + esc(e.waktu) + ' — pelayanan: ' + esc(e.q1) + ', TKI: ' + esc(e.q2) + '</p>').join('');
     }
     box.innerHTML = html;
     $("kepuasanCard").style.display = "block";
   } catch (e) {
-    box.innerHTML = "<p class=\"hint\">Belum ada jawaban kepuasan.</p>";
+    box.innerHTML = '<p class="hint">Belum ada jawaban kepuasan.</p>';
     $("kepuasanCard").style.display = "block";
   }
 }
