@@ -31,6 +31,11 @@ const PORT = Number(process.env.PORT || 3000);
 // menjadi "<p class="hint">" dan SELURUH script dashboard gagal dibaca
 // (tombol Masuk dan Lihat token mati total). Sejak v1.5.0 login mustahil
 // apa pun tokennya. Sekarang memakai tanda kutip tunggal '...'.
+// v1.5.5: (1) tombol Lihat token jadi ikon mata saja di dalam kotak token
+// (kanan dalam); (2) Infografis Kesehatan ganti dari kolom link gambar
+// menjadi upload gambar — gambar disimpan sebagai data URL di data.json
+// (maks 2 MB per gambar), langsung tampil di halaman keluarga; link http(s)
+// lama tetap didukung. express.json dinaikkan ke 10mb agar upload muat.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
@@ -45,7 +50,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.4" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.5" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -197,11 +202,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   <div class="card" id="login">
     <h2>🔐 Masuk</h2>
     <label for="token">Token</label>
-    <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px">
-      <button id="btnShowToken" type="button" style="flex:0 0 auto;padding:6px 10px;font-size:14px">👁 Lihat token</button>
-      <span id="tokenLen" class="hint" style="margin:0"></span>
+    <div style="position:relative">
+      <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off" style="padding-right:44px">
+      <button id="btnShowToken" type="button" aria-label="Lihat token" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;min-width:0;margin:0;padding:6px 10px;font-size:18px;line-height:1;background:transparent;border:none;box-shadow:none;color:#475569">👁</button>
     </div>
+    <span id="tokenLen" class="hint"></span>
     <div style="height:10px"></div>
     <button id="btnLogin" type="button">Masuk</button>
   </div>
@@ -242,7 +247,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
     <div class="card">
       <h2>🖼️ Infografis Kesehatan</h2>
-      <p class="hint">Tempel link gambar infografis (misalnya dari Google Drive yang sudah dibagikan "Siapa saja yang memiliki link"). Judul dan keterangan akan dibacakan Xiaozhi dan ditampilkan di halaman keluarga.</p>
+      <p class="hint">Upload gambar infografis yang sudah dibuat (misalnya dari Canva atau PowerPoint). Gambar langsung tampil di halaman keluarga. Maksimal 2 MB per gambar.</p>
       <div id="infografis"></div>
     </div>
     <button id="btnSave" type="submit">Simpan Data Shift</button>
@@ -340,11 +345,28 @@ function infoRow(i, it) {
   div.style.cssText = "border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px;background:#f8fafc";
   div.innerHTML =
     '<label>Infografis ' + (i + 1) + ' — judul</label><input data-f="judul" placeholder="Contoh: 6 Langkah Cuci Tangan">' +
-    '<label>Link gambar</label><input data-f="link" inputmode="url" placeholder="https://...">' +
+    '<label>Upload gambar</label><input type="file" accept="image/*" data-f="file">' +
+    '<img data-f="prev" style="max-width:100%;max-height:160px;border-radius:8px;display:none;margin-top:6px" alt="Pratinjau infografis">' +
+    '<input type="hidden" data-f="link">' +
     '<label>Keterangan singkat</label><textarea data-f="keterangan" placeholder="Penjelasan singkat infografis ini."></textarea>';
   div.querySelector('[data-f="judul"]').value = esc(it.judul);
   div.querySelector('[data-f="link"]').value = esc(it.link);
   div.querySelector('[data-f="keterangan"]').value = esc(it.keterangan);
+  const prev = div.querySelector('[data-f="prev"]');
+  const showPrev = (src) => { if (src) { prev.src = src; prev.style.display = "block"; } else { prev.style.display = "none"; } };
+  showPrev(it.link);
+  div.querySelector('[data-f="file"]').addEventListener("change", (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { showMsg("File harus berupa gambar.", false); return; }
+    if (file.size > 2 * 1024 * 1024) { showMsg("Ukuran gambar maksimal 2 MB.", false); return; }
+    const rd = new FileReader();
+    rd.onload = () => {
+      div.querySelector('[data-f="link"]').value = rd.result;
+      showPrev(rd.result);
+    };
+    rd.readAsDataURL(file);
+  });
   return div;
 }
 async function loadData() {
@@ -396,7 +418,7 @@ $("btnShowToken").addEventListener("click", () => {
   const f = $("token");
   const show = f.type === "password";
   f.type = show ? "text" : "password";
-  $("btnShowToken").textContent = show ? "🙈 Sembunyikan" : "👁 Lihat token";
+  $("btnShowToken").textContent = show ? "🙈" : "👁";
 });
 $("token").addEventListener("input", () => {
   const n = $("token").value.trim().length;
@@ -495,7 +517,7 @@ function keluargaPage(d) {
   const lokasi = (d.lokasi_ruangan || []).filter((r) => (r.text || "").trim()).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Lokasi ruangan belum diisi. Silakan tanya ke perawat jaga.</li>";
   const berita = (d.berita_rs || []).map((n) => `<div class="news"><b>${escHtml(n.title)}</b> (${escHtml(n.date)})<p>${escHtml(n.text)}</p></div>`).join("") || "<p>Belum ada berita RS.</p>";
   const info = (d.infografis_kesehatan || []).filter((it) => (it.judul || "").trim()).map((it) => `
-    <div class="info">${it.link && /^https?:\/\//.test(it.link) ? `<img src="${escHtml(it.link)}" alt="${escHtml(it.judul)}">` : ""}
+    <div class="info">${it.link && (/^https?:\/\//.test(it.link) || it.link.startsWith("data:image/")) ? `<img src="${escHtml(it.link)}" alt="${escHtml(it.judul)}">` : ""}
     <b>${escHtml(it.judul)}</b><p>${escHtml(it.keterangan)}</p></div>`).join("") || "<p>Belum ada infografis kesehatan.</p>";
   return `<!DOCTYPE html>
 <html lang="id">
@@ -592,7 +614,7 @@ document.getElementById("btnKirim").addEventListener("click", async () => {
 }
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 // Cek kesehatan — buka di browser untuk memastikan server hidup
 app.get("/health", (_req, res) => res.json({ ok: true, server: "icu-waiting-room" }));
@@ -720,7 +742,7 @@ app.post("/dashboard/save", async (req, res) => {
     })),
     infografis_kesehatan: (data.infografis_kesehatan || []).slice(0, 10).map((it) => ({
       judul: String(it.judul || "").slice(0, 120),
-      link: String(it.link || "").slice(0, 500),
+      link: (() => { const l = String(it.link || ""); if (l.startsWith("data:image/")) return l.slice(0, 3000000); if (/^https?:\/\//.test(l)) return l.slice(0, 500); return ""; })(),
       keterangan: String(it.keterangan || "").slice(0, 500),
     })),
   };
