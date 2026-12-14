@@ -65,6 +65,18 @@ const PORT = Number(process.env.PORT || 3000);
 // tetap publik. Kata sandi kosong = kondisi tidak tampil. Label versi
 // tetap 1.6.0; upload tetap SEKALI lalu isi ulang data + kata sandi
 // tiap bed sebelum jam besuk 17.00 di hari upload.
+// v1.6.1 (masukan Eywa setelah v1.6.0 live 14 Des): (1) kartu bed tetap
+// berurutan Bed 1-12, kolom "Kode bed" dihapus (kode otomatis dari nomor
+// kartu), hanya kartu berinisial yang disimpan — memperbaiki dua kartu
+// bernama "Bed 3" dan pasien bayangan; (2) Kepuasan Keluarga jadi 5
+// pertanyaan; (3) /keluarga: SATU kotak kata sandi saja di bawah judul
+// "KONDISI PASIEN SAAT INI" (tanpa daftar bed), kondisi yang tampil sesuai
+// kata sandi yang dimasukkan + peringatan kata sandi duplikat di dashboard;
+// (4) tab "Beranda" menjadi "Kondisi Pasien"; (5) Status 3 pilihan
+// (Kritis/Stabil/Membaik) dan Ringkasan jadi dropdown 4 pilihan;
+// (6) Lokasi Ruangan 20 baris; (7) tombol "Telepon keluarga" dihapus.
+// Upload pagi hari (jangan saat jam besuk), nama file harus persis
+// server.mjs, lalu isi ulang data + kata sandi sebelum 17.00.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
@@ -79,7 +91,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.0" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.1" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -249,7 +261,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   .wa-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .wa-btns button { flex: 1 1 46%; width: auto; min-height: 52px; padding: 10px 6px; font-size: 14.5px; }
   .wa-btns button.visit { background: #475569; }
-  .wa-btns button.tel { background: #15803d; }
   .wa-btns button.alat { background: #b45309; }
   button.umum { background: linear-gradient(135deg, #b45309, #dc2626); font-size: 17px; padding: 16px; }
   .panggil-status { font-size: 13.5px; color: #475569; margin-top: 8px; min-height: 18px; line-height: 1.5; }
@@ -280,7 +291,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   <div id="appWrap" style="display:none">
     <div class="layout">
       <nav class="topics" id="navTopics">
-        <button type="button" data-topic="beranda" class="active">🏠 Beranda</button>
+        <button type="button" data-topic="beranda" class="active">🛏️ Kondisi Pasien</button>
         <button type="button" data-topic="tata">📋 Tata Tertib ICU</button>
         <button type="button" data-topic="lokasi">📍 Lokasi Ruangan</button>
         <button type="button" data-topic="berita">📰 Berita RS</button>
@@ -309,13 +320,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
             </div>
             <div class="card">
               <h2>🛏️ Kamar Pasien</h2>
-              <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. <b>Kata sandi keluarga</b> (nama keluarga) dipakai keluarga untuk membuka kondisi pasiennya di halaman keluarga — beritahu kata sandinya ke keluarga pasien itu saja. Baris yang kode bed-nya kosong akan diabaikan.</p>
+              <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. <b>Kata sandi keluarga</b> (nama keluarga) dipakai keluarga untuk membuka kondisi pasiennya di halaman keluarga — beritahu kata sandinya ke keluarga pasien itu saja, dan pastikan kata sandi tiap bed <b>berbeda</b>. Kartu yang inisialnya kosong tidak disimpan.</p>
               <div class="legend">
-                <span><span class="dot" style="background:#22c55e"></span>Stabil</span>
-                <span><span class="dot" style="background:#3b82f6"></span>Dalam Perawatan</span>
-                <span><span class="dot" style="background:#f59e0b"></span>Perlu Perhatian</span>
-                <span><span class="dot" style="background:#94a3b8"></span>Observasi</span>
                 <span><span class="dot" style="background:#ef4444"></span>Kritis</span>
+                <span><span class="dot" style="background:#22c55e"></span>Stabil</span>
+                <span><span class="dot" style="background:#3b82f6"></span>Membaik</span>
               </div>
               <div id="beds"></div>
             </div>
@@ -417,8 +426,8 @@ function jamBesukText() {
   });
   return text;
 }
-function openWa(kind, row) {
-  const bed = row.querySelector('[data-f="bed_code"]').value.trim();
+function openWa(kind, row, bedNo) {
+  const bed = "Bed " + bedNo;
   const inisial = row.querySelector('[data-f="inisial"]').value.trim();
   const num = waNumber(row.querySelector('[data-f="wa_keluarga"]').value);
   if (!num) { showMsg("Isi nomor WA keluarga dulu pada bed ini.", false); return; }
@@ -431,17 +440,12 @@ function openWa(kind, row) {
   }
   window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(pesan), "_blank");
 }
-function openTel(row) {
-  const num = waNumber(row.querySelector('[data-f="wa_keluarga"]').value);
-  if (!num) { showMsg("Isi nomor WA keluarga dulu pada bed ini.", false); return; }
-  window.location.href = "tel:+" + num;
-}
 // --- Panggil via alat ruang tunggu (v1.6.0) ---
-// Tombol keempat per bed. Mengirim nomor bed ke server; alat di ruang
+// Tombol per bed. Mengirim nomor bed ke server; alat di ruang
 // tunggu mengambilnya lewat WiFi dan membunyikan suara bed itu.
 // Jeda wajar 3-10 detik karena alat memeriksa server tiap beberapa detik.
 async function panggilViaAlat(row, bedNo) {
-  const bedCode = row.querySelector('[data-f="bed_code"]').value.trim() || ("Bed " + bedNo);
+  const bedCode = "Bed " + bedNo;
   const btn = row.querySelector('[data-alat="alat"]');
   btn.disabled = true;
   try {
@@ -499,32 +503,64 @@ async function loadPanggilanStatus() {
     }
   } catch (e) {}
 }
-// --- Kartu kamar pasien (v1.6.0 revisi 14 Des) ---
-// Lencana status berwarna + lingkaran avatar huruf inisial (tanpa foto).
-// Status lama di luar daftar (misal "Membaik") tetap tampil apa adanya.
-const STATUS_LIST = ["Stabil", "Dalam Perawatan", "Perlu Perhatian", "Observasi", "Kritis"];
-const STATUS_WARNA = { "Stabil": "hijau", "Membaik": "hijau", "Dalam Perawatan": "biru", "Perlu Perhatian": "kuning", "Observasi": "abu", "Dalam pemantauan": "abu", "Kritis": "merah" };
+// --- Kartu kamar pasien (v1.6.1) ---
+// Kartu tetap berurutan Bed 1 s.d. Bed 12; kode bed otomatis dari nomor
+// kartu (kolom "Kode bed" dihapus agar tidak dobel). Hanya kartu yang
+// inisialnya terisi yang disimpan, jadi kartu kosong tidak menjadi
+// pasien bayangan. Lencana status berwarna + avatar huruf inisial.
+// Status/ringkasan lama di luar daftar pilihan tetap tampil apa adanya.
+const STATUS_LIST = ["Kritis", "Stabil", "Membaik"];
+const STATUS_WARNA = { "Kritis": "merah", "Stabil": "hijau", "Membaik": "biru", "Dalam Perawatan": "biru", "Perlu Perhatian": "kuning", "Observasi": "abu", "Dalam pemantauan": "abu" };
+const RINGKASAN_LIST = [
+  "Dalam pemantauan ketat dan intensif",
+  "Dalam pemantauan kondisi stabil menggunakan alat bantu nafas",
+  "Dalam pemantauan kondisi stabil tanpa alat bantu nafas",
+  "Persiapan pindah ruangan"
+];
 function hurufAvatar(inisial) {
   let s = String(inisial || "").trim();
   if (!s) return "🛏️";
-  s = s.replace(/^(tn|ny|nn|an|by|sdr|sdri)\.?\s*/i, "");
+  s = s.replace(/^(tn|ny|nn|an|by|sdr|sdri)\\.?\\s*/i, "");
   const h = s.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase();
   return h || "🛏️";
 }
 function updateBedCard(div, i) {
-  const bedCode = div.querySelector('[data-f="bed_code"]').value.trim();
   const inisial = div.querySelector('[data-f="inisial"]').value.trim();
   const status = div.querySelector('[data-f="status"]').value;
-  const sandi = div.querySelector('[data-f="kata_sandi_keluarga"]').value.trim();
-  div.querySelector('[data-bed-title]').textContent = bedCode || ("Bed " + (i + 1));
+  div.querySelector('[data-bed-title]').textContent = "Bed " + (i + 1);
   div.querySelector('[data-bed-sub]').textContent = inisial || "Belum ada pasien";
   div.querySelector('[data-avatar]').textContent = hurufAvatar(inisial);
   const badge = div.querySelector('[data-badge]');
   badge.textContent = status;
   badge.className = "badge st-" + (STATUS_WARNA[status] || "abu");
-  // Ada pasien tapi kata sandi kosong: kondisi tidak tampil di halaman
-  // keluarga, jadi perawat diperingatkan di kartu ini.
-  div.querySelector('[data-warn]').style.display = ((bedCode || inisial) && !sandi) ? "block" : "none";
+}
+// Peringatan kata sandi di semua kartu: (1) ada pasien tapi kata sandi
+// kosong = kondisi tidak tampil di halaman keluarga; (2) kata sandi sama
+// dengan bed lain = keluarga bisa membuka kondisi pasien lain, karena di
+// halaman keluarga hanya ada SATU kotak kata sandi untuk semua bed.
+function cekPeringatanSandi() {
+  const cards = Array.from(document.querySelectorAll("#beds > .bed"));
+  const norm = (v) => String(v || "").trim().toLowerCase().replace(/\\s+/g, " ");
+  const terpakai = {};
+  cards.forEach((div) => {
+    const inisial = div.querySelector('[data-f="inisial"]').value.trim();
+    const sandi = norm(div.querySelector('[data-f="kata_sandi_keluarga"]').value);
+    if (inisial && sandi) terpakai[sandi] = (terpakai[sandi] || 0) + 1;
+  });
+  cards.forEach((div) => {
+    const inisial = div.querySelector('[data-f="inisial"]').value.trim();
+    const sandi = norm(div.querySelector('[data-f="kata_sandi_keluarga"]').value);
+    const warn = div.querySelector('[data-warn]');
+    if (inisial && !sandi) {
+      warn.textContent = "⚠ Kata sandi keluarga belum diisi — kondisi tidak tampil di halaman keluarga.";
+      warn.style.display = "block";
+    } else if (inisial && sandi && terpakai[sandi] > 1) {
+      warn.textContent = "⚠ Kata sandi ini sama dengan bed lain — ganti agar tiap keluarga hanya membuka kondisi pasiennya sendiri.";
+      warn.style.display = "block";
+    } else {
+      warn.style.display = "none";
+    }
+  });
 }
 function bedRow(i, p) {
   p = p || {};
@@ -534,23 +570,20 @@ function bedRow(i, p) {
     '<div class="bed-head"><div class="avatar" data-avatar>🛏️</div>' +
     '<div class="bed-title"><h3 data-bed-title>Bed ' + (i + 1) + '</h3><div class="bed-sub" data-bed-sub></div></div>' +
     '<span class="badge st-abu" data-badge>Stabil</span></div>' +
-    '<div class="row"><div><label>Kode bed</label><input data-f="bed_code" placeholder="Bed 3"></div>' +
-    '<div><label>Inisial pasien</label><input data-f="inisial" placeholder="Tn. Y"></div></div>' +
+    '<label>Inisial pasien</label><input data-f="inisial" placeholder="Tn. Y">' +
     '<label>Status</label><select data-f="status"></select>' +
-    '<label>Ringkasan singkat</label><textarea data-f="ringkasan" placeholder="Kondisi stabil, tanda vital dalam batas normal."></textarea>' +
+    '<label>Ringkasan singkat</label><select data-f="ringkasan"></select>' +
     '<label>No. WA keluarga</label><input data-f="wa_keluarga" inputmode="tel" placeholder="08xxxxxxxxxx">' +
     '<label>🔑 Kata sandi keluarga (nama keluarga)</label><input data-f="kata_sandi_keluarga" placeholder="Contoh: Keluarga Hartono" autocomplete="off">' +
-    '<div class="warn" data-warn>⚠ Kata sandi keluarga belum diisi — kondisi tidak tampil di halaman keluarga.</div>' +
+    '<div class="warn" data-warn></div>' +
     '<div class="wa-btns"><button type="button" data-wa="call">Panggil keluarga masuk</button>' +
     '<button type="button" class="visit" data-wa="visit">Info jam kunjung</button>' +
-    '<button type="button" class="tel" data-tel="tel">☎ Telepon keluarga</button>' +
     '<button type="button" class="alat" data-alat="alat">🔊 Panggil via Alat</button></div>' +
     '<div class="panggil-status" data-panggil-status></div>';
-  div.querySelector('[data-f="bed_code"]').value = esc(p.bed_code);
   div.querySelector('[data-f="inisial"]').value = esc(p.inisial);
   const sel = div.querySelector('[data-f="status"]');
   const pilihan = STATUS_LIST.slice();
-  if (p.status && pilihan.indexOf(p.status) < 0) pilihan.unshift(p.status);
+  if (p.status && pilihan.indexOf(p.status) < 0) pilihan.push(p.status);
   pilihan.forEach((st) => {
     const opt = document.createElement("option");
     opt.value = st;
@@ -558,16 +591,28 @@ function bedRow(i, p) {
     sel.appendChild(opt);
   });
   sel.value = esc(p.status) || "Stabil";
-  div.querySelector('[data-f="ringkasan"]').value = esc(p.ringkasan);
+  const selR = div.querySelector('[data-f="ringkasan"]');
+  const optKosong = document.createElement("option");
+  optKosong.value = "";
+  optKosong.textContent = "— Pilih ringkasan —";
+  selR.appendChild(optKosong);
+  const pilihanR = RINGKASAN_LIST.slice();
+  if (p.ringkasan && pilihanR.indexOf(p.ringkasan) < 0) pilihanR.push(p.ringkasan);
+  pilihanR.forEach((r) => {
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = r;
+    selR.appendChild(opt);
+  });
+  selR.value = esc(p.ringkasan);
   div.querySelector('[data-f="wa_keluarga"]').value = esc(p.wa_keluarga);
   div.querySelector('[data-f="kata_sandi_keluarga"]').value = esc(p.kata_sandi_keluarga);
-  ["bed_code", "inisial", "kata_sandi_keluarga"].forEach((f) => {
-    div.querySelector('[data-f="' + f + '"]').addEventListener("input", () => updateBedCard(div, i));
+  ["inisial", "kata_sandi_keluarga"].forEach((f) => {
+    div.querySelector('[data-f="' + f + '"]').addEventListener("input", () => { updateBedCard(div, i); cekPeringatanSandi(); });
   });
   sel.addEventListener("change", () => updateBedCard(div, i));
-  div.querySelector('[data-wa="call"]').addEventListener("click", () => openWa("call", div));
-  div.querySelector('[data-wa="visit"]').addEventListener("click", () => openWa("visit", div));
-  div.querySelector('[data-tel="tel"]').addEventListener("click", () => openTel(div));
+  div.querySelector('[data-wa="call"]').addEventListener("click", () => openWa("call", div, i + 1));
+  div.querySelector('[data-wa="visit"]').addEventListener("click", () => openWa("visit", div, i + 1));
   div.querySelector('[data-alat="alat"]').addEventListener("click", () => panggilViaAlat(div, i + 1));
   updateBedCard(div, i);
   return div;
@@ -632,11 +677,20 @@ async function loadData() {
   $("shift").value = esc(s.shift) || "Pagi";
   $("perawat").value = esc(s.perawat_jaga);
   const beds = $("beds"); beds.innerHTML = "";
-  for (let i = 0; i < 12; i++) beds.appendChild(bedRow(i, (s.pasien || [])[i]));
+  // Data pasien lama dimuat ke kartu sesuai nomor pada bed_code-nya
+  // (misal "Bed 3" masuk kartu Bed 3), kartu lain benar-benar kosong.
+  const perBed = {};
+  (s.pasien || []).forEach((p) => {
+    const m = String(p.bed_code || "").match(/(\\d+)/);
+    const n = m ? Number(m[1]) : 0;
+    if (n >= 1 && n <= 12 && !perBed[n]) perBed[n] = p;
+  });
+  for (let i = 0; i < 12; i++) beds.appendChild(bedRow(i, perBed[i + 1]));
+  cekPeringatanSandi();
   const rules = $("rules"); rules.innerHTML = "";
   for (let i = 0; i < 6; i++) rules.appendChild(ruleRow(i, (d.tata_tertib_icu || [])[i]));
   const lok = $("lokasi"); lok.innerHTML = "";
-  for (let i = 0; i < 6; i++) lok.appendChild(lokasiRow(i, (d.lokasi_ruangan || [])[i]));
+  for (let i = 0; i < 20; i++) lok.appendChild(lokasiRow(i, (d.lokasi_ruangan || [])[i]));
   const inf = $("infografis"); inf.innerHTML = "";
   for (let i = 0; i < 4; i++) inf.appendChild(infoRow(i, (d.infografis_kesehatan || [])[i]));
   const news = (d.berita_rs || [])[0] || {};
@@ -656,10 +710,13 @@ async function loadKepuasan() {
     if (!res.ok) throw new Error();
     const k = await res.json();
     let html = "<p><b>Total jawaban: " + k.total + "</b></p>";
-    html += "<p>Puas dengan pelayanan — 😊 Puas: " + (k.q1.puas || 0) + " &nbsp; 😐 Cukup: " + (k.q1.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q1.kurang || 0) + "</p>";
-    html += "<p>Terbantu alat TKI — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q2.kurang || 0) + "</p>";
+    html += "<p>1. Puas dengan pelayanan petugas ICU — 😊 Puas: " + (k.q1.puas || 0) + " &nbsp; 😐 Cukup: " + (k.q1.cukup || 0) + " &nbsp; 😞 Kurang: " + (k.q1.kurang || 0) + "</p>";
+    html += "<p>2. Terbantu mendapatkan informasi dengan alat — 😊 Sangat terbantu: " + (k.q2.terbantu || 0) + " &nbsp; 😐 Cukup terbantu: " + (k.q2.cukup || 0) + " &nbsp; 😞 Kurang terbantu: " + (k.q2.kurang || 0) + "</p>";
+    html += "<p>3. Informasi mudah dipahami — 😊 Mudah dipahami: " + (k.q3.mudah || 0) + " &nbsp; 😐 Cukup: " + (k.q3.cukup || 0) + " &nbsp; 😞 Sulit dipahami: " + (k.q3.sulit || 0) + "</p>";
+    html += "<p>4. Informasi sesuai kebutuhan — 😊 Sesuai: " + (k.q4.sesuai || 0) + " &nbsp; 😐 Cukup sesuai: " + (k.q4.cukup || 0) + " &nbsp; 😞 Kurang sesuai: " + (k.q4.kurang || 0) + "</p>";
+    html += "<p>5. Setuju alat tetap digunakan — 😊 Setuju: " + (k.q5.setuju || 0) + " &nbsp; 😐 Ragu-ragu: " + (k.q5.ragu || 0) + " &nbsp; 😞 Tidak setuju: " + (k.q5.tidak || 0) + "</p>";
     if ((k.latest || []).length) {
-      html += '<p class="hint">Terbaru:</p>' + k.latest.map((e) => '<p class="hint">' + esc(e.waktu) + ' — pelayanan: ' + esc(e.q1) + ', TKI: ' + esc(e.q2) + '</p>').join('');
+      html += '<p class="hint">Terbaru:</p>' + k.latest.map((e) => '<p class="hint">' + esc(e.waktu) + ' — 1: ' + esc(e.q1 || "-") + ', 2: ' + esc(e.q2 || "-") + ', 3: ' + esc(e.q3 || "-") + ', 4: ' + esc(e.q4 || "-") + ', 5: ' + esc(e.q5 || "-") + '</p>').join('');
     }
     box.innerHTML = html;
   } catch (e) {
@@ -694,12 +751,12 @@ async function doSave() {
   try {
     const old = window._oldData || {};
     const pasien = [];
-    document.querySelectorAll("#beds .bed").forEach((row) => {
-      const bed_code = row.querySelector('[data-f="bed_code"]').value.trim();
-      if (!bed_code) return;
+    document.querySelectorAll("#beds .bed").forEach((row, idx) => {
+      const inisial = row.querySelector('[data-f="inisial"]').value.trim();
+      if (!inisial) return; // kartu kosong tidak disimpan sebagai pasien
       pasien.push({
-        bed_code,
-        inisial: row.querySelector('[data-f="inisial"]').value.trim(),
+        bed_code: "Bed " + (idx + 1),
+        inisial,
         status: row.querySelector('[data-f="status"]').value,
         ringkasan: row.querySelector('[data-f="ringkasan"]').value.trim(),
         wa_keluarga: row.querySelector('[data-f="wa_keluarga"]').value.trim(),
@@ -761,13 +818,14 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); doSave(); });
 </html>`;
 
 // --- Halaman keluarga (publik, tanpa token): info ICU + kepuasan ---
-// Kamar pasien tampil TERKUNCI (kode bed + ikon gembok saja). Kondisi
-// pasien (inisial/status/ringkasan) TIDAK ada di HTML ini; keluarga
-// membukanya dengan kata sandi keluarga (nama keluarga) lewat
-// POST /keluarga/buka, dan pemeriksaan kata sandi dilakukan di server.
-// Informasi lain (tata tertib, lokasi, berita, infografis, kepuasan)
-// tetap terbuka tanpa kata sandi. Nomor WA keluarga dan kata sandi
-// tidak pernah tampil di halaman ini.
+// Kondisi pasien TIDAK tampil terbuka dan tidak ada daftar bed: hanya
+// SATU kotak kata sandi di bawah judul "KONDISI PASIEN SAAT INI".
+// Keluarga memasukkan kata sandi keluarga (nama keluarga) dan kondisi
+// bed yang kata sandinya cocok dibuka lewat POST /keluarga/buka;
+// pemeriksaan kata sandi dilakukan di server. Kondisi pasien (inisial/
+// status/ringkasan) TIDAK ada di HTML ini. Informasi lain (tata tertib,
+// lokasi, berita, infografis, kepuasan) tetap terbuka tanpa kata sandi.
+// Nomor WA keluarga dan kata sandi tidak pernah tampil di halaman ini.
 function escHtml(v) {
   return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -775,8 +833,8 @@ function escHtml(v) {
 // menerima nama warnanya, jadi kata status tidak ada di HTML publik.
 function warnaStatus(status) {
   switch (String(status || "")) {
-    case "Stabil": case "Membaik": return "hijau";
-    case "Dalam Perawatan": return "biru";
+    case "Stabil": return "hijau";
+    case "Membaik": case "Dalam Perawatan": return "biru";
     case "Perlu Perhatian": return "kuning";
     case "Kritis": return "merah";
     default: return "abu"; // Observasi, Dalam pemantauan, dan lainnya
@@ -784,17 +842,17 @@ function warnaStatus(status) {
 }
 function keluargaPage(d) {
   const s = d.shift_terakhir || {};
-  const kamar = (s.pasien || []).filter((p) => String(p.bed_code || "").trim()).map((p) => `
-    <div class="kamar" data-bed="${escHtml(p.bed_code)}">
-      <div class="kamar-head"><span class="kamar-nama">🛏️ ${escHtml(p.bed_code)}</span><span class="gembok" data-gembok>🔒</span></div>
-      <p class="kamar-hint">Masukkan kata sandi keluarga dari perawat jaga untuk melihat kondisi pasien.</p>
+  const adaPasien = (s.pasien || []).some((p) => String(p.inisial || "").trim());
+  const kotakSandi = adaPasien ? `
+    <div class="kamar">
+      <p class="kamar-hint">Demi privasi, kondisi tiap pasien hanya bisa dibuka oleh keluarganya sendiri. Masukkan kata sandi keluarga (nama keluarga) yang diberikan perawat jaga — kondisi pasien Anda akan tampil di sini.</p>
       <div class="buka-row">
-        <input type="text" data-sandi placeholder="Kata sandi keluarga (nama keluarga)" autocomplete="off" enterkeyhint="go">
-        <button type="button" data-buka>Buka Kondisi</button>
+        <input type="text" id="sandiKeluarga" placeholder="Kata sandi keluarga (nama keluarga)" autocomplete="off" enterkeyhint="go">
+        <button type="button" id="btnBuka">Buka Kondisi</button>
       </div>
-      <p class="kamar-msg" data-msg></p>
-      <div class="kamar-isi" data-isi style="display:none"></div>
-    </div>`).join("") || "<p>Data pasien shift ini belum tersedia. Silakan tanya ke perawat jaga.</p>";
+      <p class="kamar-msg" id="bukaMsg"></p>
+      <div id="hasilBuka"></div>
+    </div>` : "<p>Data pasien shift ini belum tersedia. Silakan tanya ke perawat jaga.</p>";
   const rules = (d.tata_tertib_icu || []).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Belum ada tata tertib.</li>";
   const lokasi = (d.lokasi_ruangan || []).filter((r) => (r.text || "").trim()).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Lokasi ruangan belum diisi. Silakan tanya ke perawat jaga.</li>";
   const berita = (d.berita_rs || []).map((n) => `<div class="news"><b>${escHtml(n.title)}</b> (${escHtml(n.date)})<p>${escHtml(n.text)}</p></div>`).join("") || "<p>Belum ada berita RS.</p>";
@@ -858,26 +916,43 @@ function keluargaPage(d) {
   <p>Data shift terakhir: ${escHtml(s.shift || "-")}, ${escHtml(s.date || "-")} • Perawat jaga: ${escHtml(s.perawat_jaga || "-")}</p>
 </header>
 <main>
-  <div class="card"><h2>🛏️ Kamar Pasien</h2>
-    <p class="hint">Demi privasi, kondisi tiap pasien hanya bisa dibuka oleh keluarganya sendiri. Masukkan kata sandi keluarga (nama keluarga) yang diberikan perawat jaga pada kamar pasien Anda.</p>
-    ${kamar}
+  <div class="card"><h2>🛏️ KONDISI PASIEN SAAT INI</h2>
+    ${kotakSandi}
   </div>
   <div class="card"><h2>📋 Tata Tertib ICU</h2><ul>${rules}</ul></div>
   <div class="card"><h2>📍 Lokasi Ruangan</h2><ul>${lokasi}</ul></div>
   <div class="card"><h2>📰 Berita RS</h2>${berita}</div>
   <div class="card"><h2>🖼️ Infografis Kesehatan</h2>${info}</div>
   <div class="card"><h2>😊 Kepuasan Keluarga</h2>
-    <p class="q">1. Apakah Anda puas dengan pelayanan kami?</p>
+    <p class="q">1. Apakah Anda puas dengan pelayanan petugas kami di ICU?</p>
     <div class="faces" id="faces1">
       <button type="button" data-v="puas"><span class="emo">😊</span>Puas</button>
       <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup</button>
       <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang</button>
     </div>
-    <p class="q">2. Apakah Anda terbantu dengan adanya alat TKI (Teman Keluarga ICU)?</p>
+    <p class="q">2. Apakah Anda terbantu mendapatkan informasi dengan alat yang kami sediakan?</p>
     <div class="faces" id="faces2">
       <button type="button" data-v="terbantu"><span class="emo">😊</span>Sangat terbantu</button>
       <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup terbantu</button>
       <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang terbantu</button>
+    </div>
+    <p class="q">3. Apakah informasi yang diberikan mudah dipahami?</p>
+    <div class="faces" id="faces3">
+      <button type="button" data-v="mudah"><span class="emo">😊</span>Mudah dipahami</button>
+      <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup</button>
+      <button type="button" data-v="sulit"><span class="emo">😞</span>Sulit dipahami</button>
+    </div>
+    <p class="q">4. Apakah informasi yang disampaikan sesuai dengan kebutuhan Anda?</p>
+    <div class="faces" id="faces4">
+      <button type="button" data-v="sesuai"><span class="emo">😊</span>Sesuai</button>
+      <button type="button" data-v="cukup"><span class="emo">😐</span>Cukup sesuai</button>
+      <button type="button" data-v="kurang"><span class="emo">😞</span>Kurang sesuai</button>
+    </div>
+    <p class="q">5. Apakah Anda setuju alat ini tetap digunakan sebagai sistem informasi di ruang tunggu?</p>
+    <div class="faces" id="faces5">
+      <button type="button" data-v="setuju"><span class="emo">😊</span>Setuju</button>
+      <button type="button" data-v="ragu"><span class="emo">😐</span>Ragu-ragu</button>
+      <button type="button" data-v="tidak"><span class="emo">😞</span>Tidak setuju</button>
     </div>
     <button id="btnKirim" disabled>Kirim Penilaian</button>
     <div id="thanks">Terima kasih atas penilaian Anda. 🙏</div>
@@ -885,59 +960,65 @@ function keluargaPage(d) {
   <footer>RSUD Koja — Rumah Sehat Untuk Jakarta<br>Kondisi pasien hanya tampil setelah kata sandi keluarga dimasukkan. Untuk obat, diagnosis, atau keputusan medis, silakan tanya langsung ke perawat / dokter jaga.</footer>
 </main>
 <script>
-// Membuka kondisi pasien dengan kata sandi keluarga. Pemeriksaan kata
-// sandi dilakukan di server; kondisi tidak ada di halaman ini sebelum
-// kata sandi benar. Isi ditampilkan memakai textContent (aman dari
-// sisipan HTML).
-async function bukaKamar(card) {
-  const bed = card.getAttribute("data-bed");
-  const input = card.querySelector("[data-sandi]");
-  const btn = card.querySelector("[data-buka]");
-  const msgEl = card.querySelector("[data-msg]");
+// Membuka kondisi pasien dengan kata sandi keluarga. Hanya ada SATU
+// kotak kata sandi; server mencari bed yang kata sandinya cocok dan
+// mengembalikan kondisinya. Pemeriksaan kata sandi dilakukan di server;
+// kondisi tidak ada di halaman ini sebelum kata sandi benar. Isi
+// ditampilkan memakai textContent (aman dari sisipan HTML).
+async function bukaKondisi() {
+  const input = document.getElementById("sandiKeluarga");
+  const btn = document.getElementById("btnBuka");
+  const msgEl = document.getElementById("bukaMsg");
   const sandi = input.value.trim();
   if (!sandi) { msgEl.textContent = "Isi kata sandi keluarga dulu ya."; input.focus(); return; }
   btn.disabled = true; btn.textContent = "Membuka..."; msgEl.textContent = "";
   try {
-    const res = await fetch("/keluarga/buka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bed_code: bed, kata_sandi: sandi }) });
+    const res = await fetch("/keluarga/buka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kata_sandi: sandi }) });
     const out = await res.json();
     if (!res.ok) { msgEl.textContent = (out && out.error) || "Kata sandi salah. Coba lagi atau tanyakan ke perawat jaga."; return; }
-    const isi = card.querySelector("[data-isi]");
-    isi.innerHTML = "";
-    const head = document.createElement("div"); head.className = "isi-head";
-    const nama = document.createElement("b"); nama.textContent = out.bed_code + " (" + out.inisial + ")";
-    const badge = document.createElement("span"); badge.className = "badge w-" + (out.warna || "abu"); badge.textContent = out.status;
-    head.appendChild(nama); head.appendChild(badge);
-    const p = document.createElement("p"); p.textContent = out.ringkasan;
-    isi.appendChild(head); isi.appendChild(p);
-    isi.style.display = "block";
-    card.querySelector(".buka-row").style.display = "none";
-    card.querySelector(".kamar-hint").style.display = "none";
-    card.querySelector("[data-gembok]").textContent = "🔓";
+    const hasil = document.getElementById("hasilBuka");
+    hasil.innerHTML = "";
+    (out.hasil || []).forEach((h) => {
+      const blok = document.createElement("div"); blok.className = "kamar-isi";
+      const head = document.createElement("div"); head.className = "isi-head";
+      const nama = document.createElement("b"); nama.textContent = h.bed_code + " (" + h.inisial + ")";
+      const badge = document.createElement("span"); badge.className = "badge w-" + (h.warna || "abu"); badge.textContent = h.status;
+      head.appendChild(nama); head.appendChild(badge);
+      const p = document.createElement("p"); p.textContent = h.ringkasan;
+      blok.appendChild(head); blok.appendChild(p);
+      hasil.appendChild(blok);
+    });
+    document.querySelector(".buka-row").style.display = "none";
+    document.querySelector(".kamar-hint").style.display = "none";
   } catch (e) {
     msgEl.textContent = "Gagal menghubungi server. Coba lagi.";
   } finally {
     btn.disabled = false; btn.textContent = "Buka Kondisi";
   }
 }
-document.querySelectorAll(".kamar").forEach((card) => {
-  card.querySelector("[data-buka]").addEventListener("click", () => bukaKamar(card));
-  card.querySelector("[data-sandi]").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); bukaKamar(card); }
+const btnBuka = document.getElementById("btnBuka");
+if (btnBuka) {
+  btnBuka.addEventListener("click", bukaKondisi);
+  document.getElementById("sandiKeluarga").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); bukaKondisi(); }
   });
-});
-const pick = { q1: "", q2: "" };
+}
+const pick = { q1: "", q2: "", q3: "", q4: "", q5: "" };
 function bindFaces(id, key) {
   document.querySelectorAll("#" + id + " button").forEach((b) => {
     b.addEventListener("click", () => {
       document.querySelectorAll("#" + id + " button").forEach((x) => x.classList.remove("picked"));
       b.classList.add("picked");
       pick[key] = b.dataset.v;
-      document.getElementById("btnKirim").disabled = !(pick.q1 && pick.q2);
+      document.getElementById("btnKirim").disabled = !(pick.q1 && pick.q2 && pick.q3 && pick.q4 && pick.q5);
     });
   });
 }
 bindFaces("faces1", "q1");
 bindFaces("faces2", "q2");
+bindFaces("faces3", "q3");
+bindFaces("faces4", "q4");
+bindFaces("faces5", "q5");
 document.getElementById("btnKirim").addEventListener("click", async () => {
   const btn = document.getElementById("btnKirim");
   btn.disabled = true; btn.textContent = "Mengirim...";
@@ -1021,13 +1102,17 @@ app.get("/keluarga", async (_req, res) => {
   }
 });
 app.post("/keluarga/kepuasan", async (req, res) => {
-  const q1 = req.body?.q1, q2 = req.body?.q2;
-  if (!["puas", "cukup", "kurang"].includes(q1) || !["terbantu", "cukup", "kurang"].includes(q2)) {
+  const q1 = req.body?.q1, q2 = req.body?.q2, q3 = req.body?.q3, q4 = req.body?.q4, q5 = req.body?.q5;
+  if (!["puas", "cukup", "kurang"].includes(q1) ||
+      !["terbantu", "cukup", "kurang"].includes(q2) ||
+      !["mudah", "cukup", "sulit"].includes(q3) ||
+      !["sesuai", "cukup", "kurang"].includes(q4) ||
+      !["setuju", "ragu", "tidak"].includes(q5)) {
     return res.status(400).json({ error: "Jawaban tidak valid." });
   }
   try {
     const list = await loadKepuasan();
-    list.push({ waktu: new Date().toISOString(), q1, q2 });
+    list.push({ waktu: new Date().toISOString(), q1, q2, q3, q4, q5 });
     await writeFile(KEPUASAN_FILE, JSON.stringify(list.slice(-1000), null, 2), "utf-8");
     res.json({ ok: true });
   } catch {
@@ -1035,20 +1120,24 @@ app.post("/keluarga/kepuasan", async (req, res) => {
   }
 });
 // Keluarga membuka kondisi pasiennya dengan kata sandi keluarga (nama
-// keluarga yang diisi perawat di dashboard). Pemeriksaan kata sandi di
-// server: kondisi tidak ada di HTML /keluarga sebelum kata sandi benar.
-// Pencocokan mengabaikan huruf besar/kecil dan spasi berlebih. Percobaan
-// salah dibatasi (maks 10x per kamar per 10 menit per IP) agar kata sandi
-// tidak mudah ditebak berulang. Kata sandi tidak pernah dikembalikan,
-// dan respons hanya berisi inisial/status/ringkasan kamar itu.
-const percobaanBuka = new Map(); // kunci: ip|bed -> { gagal, sejak }
+// keluarga yang diisi perawat di dashboard). Di halaman keluarga hanya
+// ada SATU kotak kata sandi (tanpa daftar bed): server mencari bed yang
+// kata sandinya cocok dan mengembalikan kondisi bed itu. Pemeriksaan
+// kata sandi di server: kondisi tidak ada di HTML /keluarga sebelum kata
+// sandi benar. Pencocokan mengabaikan huruf besar/kecil dan spasi
+// berlebih. Percobaan salah dibatasi (maks 10x per 10 menit per IP) agar
+// kata sandi tidak mudah ditebak berulang. Kata sandi tidak pernah
+// dikembalikan, dan respons hanya berisi kode bed/inisial/status/
+// ringkasan bed yang cocok. Bila kata sandi yang sama dipakai lebih dari
+// satu bed, semua yang cocok dikembalikan (dashboard memperingatkan
+// duplikat agar perawat menggantinya).
+const percobaanBuka = new Map(); // kunci: ip -> { gagal, sejak }
 function normalisasiSandi(v) { return String(v || "").trim().toLowerCase().replace(/\s+/g, " "); }
 app.post("/keluarga/buka", async (req, res) => {
   res.set("Cache-Control", "no-store");
-  const bedCode = String(req.body?.bed_code || "").trim();
   const sandi = normalisasiSandi(req.body?.kata_sandi);
-  if (!bedCode || !sandi) return res.status(400).json({ ok: false, error: "Isi kata sandi keluarga dulu ya." });
-  const kunci = (req.ip || "?") + "|" + bedCode.toLowerCase();
+  if (!sandi) return res.status(400).json({ ok: false, error: "Isi kata sandi keluarga dulu ya." });
+  const kunci = (req.ip || "?");
   const now = Date.now();
   let rec = percobaanBuka.get(kunci);
   if (rec && now - rec.sejak > 10 * 60 * 1000) { percobaanBuka.delete(kunci); rec = undefined; }
@@ -1058,11 +1147,11 @@ app.post("/keluarga/buka", async (req, res) => {
   try {
     const d = await loadData();
     const pasien = (d.shift_terakhir && d.shift_terakhir.pasien) || [];
-    const p = pasien.find((x) => String(x.bed_code || "").trim().toLowerCase() === bedCode.toLowerCase());
-    if (!p) return res.status(404).json({ ok: false, error: "Kamar tidak ditemukan pada data shift terakhir. Silakan tanya ke perawat jaga." });
-    const sandiBenar = normalisasiSandi(p.kata_sandi_keluarga);
-    if (!sandiBenar) return res.status(403).json({ ok: false, error: "Kata sandi belum diatur untuk kamar ini. Silakan tanyakan ke perawat jaga." });
-    if (sandi !== sandiBenar) {
+    const cocok = pasien.filter((p) => {
+      const sandiBenar = normalisasiSandi(p.kata_sandi_keluarga);
+      return sandiBenar && sandi === sandiBenar;
+    });
+    if (!cocok.length) {
       if (!rec) { rec = { gagal: 0, sejak: now }; percobaanBuka.set(kunci, rec); }
       rec.gagal += 1;
       if (percobaanBuka.size > 500) {
@@ -1071,7 +1160,10 @@ app.post("/keluarga/buka", async (req, res) => {
       return res.status(401).json({ ok: false, error: "Kata sandi salah. Periksa kembali nama keluarga yang diberikan perawat jaga." });
     }
     percobaanBuka.delete(kunci);
-    res.json({ ok: true, bed_code: p.bed_code, inisial: p.inisial, status: p.status, ringkasan: p.ringkasan, warna: warnaStatus(p.status) });
+    res.json({
+      ok: true,
+      hasil: cocok.map((p) => ({ bed_code: p.bed_code, inisial: p.inisial, status: p.status, ringkasan: p.ringkasan, warna: warnaStatus(p.status) }))
+    });
   } catch {
     res.status(500).json({ ok: false, error: "Data tidak bisa dibaca. Coba lagi." });
   }
@@ -1079,15 +1171,27 @@ app.post("/keluarga/buka", async (req, res) => {
 app.get("/dashboard/kepuasan", async (req, res) => {
   if (!checkDashboardToken(req, res)) return;
   const list = await loadKepuasan();
+  // Jawaban lama (2 pertanyaan) tetap terhitung di q1/q2; q3-q5 kosong
+  // untuk entri lama. Field yang tidak ada tidak merusak ringkasan.
   const q1 = { puas: 0, cukup: 0, kurang: 0 };
   const q2 = { terbantu: 0, cukup: 0, kurang: 0 };
-  list.forEach((e) => { if (e.q1 in q1) q1[e.q1]++; if (e.q2 in q2) q2[e.q2]++; });
-  res.json({ total: list.length, q1, q2, latest: list.slice(-10).reverse() });
+  const q3 = { mudah: 0, cukup: 0, sulit: 0 };
+  const q4 = { sesuai: 0, cukup: 0, kurang: 0 };
+  const q5 = { setuju: 0, ragu: 0, tidak: 0 };
+  list.forEach((e) => {
+    if (e.q1 in q1) q1[e.q1]++;
+    if (e.q2 in q2) q2[e.q2]++;
+    if (e.q3 in q3) q3[e.q3]++;
+    if (e.q4 in q4) q4[e.q4]++;
+    if (e.q5 in q5) q5[e.q5]++;
+  });
+  res.json({ total: list.length, q1, q2, q3, q4, q5, latest: list.slice(-10).reverse() });
 });
 app.get("/dashboard/kepuasan.csv", async (req, res) => {
   if (!checkDashboardToken(req, res)) return;
   const list = await loadKepuasan();
-  const csv = "waktu,kepuasan_pelayanan,terbantu_tki\n" + list.map((e) => `${e.waktu},${e.q1},${e.q2}`).join("\n");
+  const csv = "waktu,kepuasan_pelayanan_petugas,terbantu_informasi_alat,informasi_mudah_dipahami,informasi_sesuai_kebutuhan,setuju_alat_tetap_digunakan\n" +
+    list.map((e) => [e.waktu, e.q1, e.q2, e.q3, e.q4, e.q5].map((v) => (v == null ? "" : v)).join(",")).join("\n");
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="kepuasan-keluarga.csv"');
   res.send(csv);
@@ -1104,7 +1208,12 @@ app.post("/dashboard/save", async (req, res) => {
       date: String(data.shift_terakhir.date || "").slice(0, 10),
       shift: ["Pagi", "Sore", "Malam"].includes(data.shift_terakhir.shift) ? data.shift_terakhir.shift : "Pagi",
       perawat_jaga: String(data.shift_terakhir.perawat_jaga || "").slice(0, 50),
-      pasien: data.shift_terakhir.pasien.slice(0, 12).map((p) => ({
+      // Hanya kartu yang inisialnya terisi yang disimpan (kartu kosong
+      // tidak menjadi pasien bayangan). Kode bed otomatis "Bed N" dari
+      // dashboard; di sini dibatasi panjangnya saja.
+      pasien: data.shift_terakhir.pasien
+        .filter((p) => String(p.inisial || "").trim())
+        .slice(0, 12).map((p) => ({
         bed_code: String(p.bed_code || "").slice(0, 20),
         inisial: String(p.inisial || "").slice(0, 20),
         status: String(p.status || "Stabil").slice(0, 30),
@@ -1120,7 +1229,7 @@ app.post("/dashboard/save", async (req, res) => {
       title: String(r.title || "").slice(0, 80),
       text: String(r.text || "").slice(0, 500),
     })),
-    lokasi_ruangan: (data.lokasi_ruangan || []).slice(0, 10).map((r) => ({
+    lokasi_ruangan: (data.lokasi_ruangan || []).slice(0, 20).map((r) => ({
       title: String(r.title || "").slice(0, 80),
       text: String(r.text || "").slice(0, 500),
     })),
