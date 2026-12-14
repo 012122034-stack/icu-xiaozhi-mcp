@@ -9,7 +9,7 @@
 // NIK, atau isi rekam medis. Xiaozhi hanya menjawab dari data ini.
 
 import express from "express";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -36,6 +36,35 @@ const PORT = Number(process.env.PORT || 3000);
 // menjadi upload gambar — gambar disimpan sebagai data URL di data.json
 // (maks 2 MB per gambar), langsung tampil di halaman keluarga; link http(s)
 // lama tetap didukung. express.json dinaikkan ke 10mb agar upload muat.
+// v1.5.6: tombol ketiga di tiap bed, "Telepon keluarga" - sekali ketuk HP
+// perawat langsung menelepon nomor keluarga bed itu (tel:+62...), karena
+// pesan teks WA tidak selalu langsung dibuka keluarga.
+// v1.6.0: GABUNGAN - berisi semua v1.5.6 (tombol Telepon keluarga) DITAMBAH
+// tombol keempat "Panggil via Alat" + penyimpanan panggilan (panggilan.json)
+// + 4 jalur data untuk alat pemanggil ruang tunggu (ESP-01): dashboard
+// mengirim panggilan, alat mengambilnya lewat WiFi, membunyikan suara bed,
+// lalu melapor selesai. Hanya nomor bed + waktu yang disimpan/dikirim;
+// nomor WA keluarga dan kondisi pasien TIDAK ikut ke alat. 7 tool MCP
+// tidak berubah, bridge tidak perlu di-restart. Upload file ini SATU KALI
+// saja (menggantikan v1.5.6 yang belum di-upload) supaya hanya satu kali
+// redeploy + satu kali isi ulang data shift.
+// v1.6.0 (revisi 10 Des): + tombol umum "📢 Umumkan Jam Besuk" (SATU tombol
+// untuk semua keluarga di ruang tunggu, bukan per bed) + endpoint
+// /dashboard/panggil-umum; panggilan umum disimpan dengan jenis "umum".
+// + GET /alat/panggilan ikut mengembalikan inisial pasien bed itu (dari
+// data.json) untuk ditampilkan di LCD alat; suara tetap HANYA nomor bed.
+// File suara TTS disiapkan di folder suara/ (0000.mp3-0012.mp3) untuk microSD.
+// v1.6.0 (revisi 14 Des): dashboard perawat dibuat per topik ("room"):
+// navigasi Beranda (Kamar Pasien) / Tata Tertib / Lokasi / Berita /
+// Infografis / Hasil Kepuasan; kamar pasien jadi kartu per bed dengan
+// lencana status berwarna + avatar huruf inisial. + kata sandi keluarga
+// per pasien: perawat mengisi nama keluarga di dashboard, keluarga
+// membuka kondisi pasiennya di /keluarga dengan kata sandi itu
+// (pemeriksaan di server, POST /keluarga/buka, ada batas percobaan).
+// Kondisi pasien tidak lagi tampil terbuka di /keluarga; info lain
+// tetap publik. Kata sandi kosong = kondisi tidak tampil. Label versi
+// tetap 1.6.0; upload tetap SEKALI lalu isi ulang data + kata sandi
+// tiap bed sebelum jam besuk 17.00 di hari upload.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 async function loadData() {
@@ -50,7 +79,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.5.5" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.0" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -165,37 +194,75 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <title>ICU — RSUD Koja</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 220px, #f2f5f7 220px); color: #1c2b33; min-height: 100vh; }
-  header { background: linear-gradient(135deg, #0e7490 0%, #0891b2 55%, #2563eb 100%); color: #fff; padding: 22px 16px 20px; box-shadow: 0 2px 12px rgba(14,116,144,.35); }
-  header h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
-  header p { margin: 6px 0 0; font-size: 13px; opacity: .92; }
-  main { max-width: 720px; margin: 0 auto; padding: 16px 12px 40px; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 240px, #f2f5f7 240px); color: #1c2b33; min-height: 100vh; }
+  header { background: linear-gradient(135deg, #0e7490 0%, #0891b2 55%, #2563eb 100%); color: #fff; padding: 20px 16px 18px; box-shadow: 0 2px 12px rgba(14,116,144,.35); }
+  header h1 { margin: 0; font-size: 23px; letter-spacing: .2px; }
+  header .sub { margin: 6px 0 0; font-size: 13.5px; opacity: .95; }
+  header .pill { display: inline-block; margin-top: 10px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.45); border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px 12px 32px; }
   .card { background: #fff; border: 1px solid #dbeafe; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(14,116,144,.10); }
   .card h2 { margin: 0 0 12px; font-size: 17px; color: #0e7490; }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
-  input, select, textarea { width: 100%; padding: 10px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+  #login { max-width: 480px; margin: 0 auto 14px; }
+  label { display: block; font-size: 13.5px; font-weight: 600; margin: 12px 0 5px; }
+  input, select, textarea { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; min-height: 48px; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8,145,178,.15); }
-  textarea { min-height: 64px; resize: vertical; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .bed { border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: linear-gradient(180deg, #f0f9ff, #f8fafc); }
-  .bed h3 { margin: 0 0 6px; font-size: 15px; color: #0369a1; }
-  button { width: 100%; padding: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,.30); }
+  textarea { min-height: 68px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { width: 100%; padding: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,.30); min-height: 52px; }
   button.secondary { background: #64748b; margin-top: 8px; }
   button:disabled { opacity: .6; }
-  #msg { display: none; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; }
+  #msg { display: none; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14.5px; line-height: 1.5; }
   #msg.ok { display: block; background: #dcfce7; color: #166534; }
   #msg.err { display: block; background: #fee2e2; color: #991b1b; }
-  .hint { font-size: 13px; color: #64748b; line-height: 1.5; }
-  .wa-btns { display: flex; gap: 8px; margin-top: 10px; }
-  .wa-btns button { flex: 1; width: auto; padding: 10px 8px; font-size: 14px; }
+  .hint { font-size: 13.5px; color: #64748b; line-height: 1.55; }
+  /* Navigasi topik ("room" per topik): tab atas di HP, sidebar di layar lebar */
+  .layout { display: block; }
+  nav.topics { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  nav.topics::-webkit-scrollbar { display: none; }
+  nav.topics button { flex: 0 0 auto; width: auto; min-height: 50px; padding: 12px 18px; font-size: 15px; background: #fff; color: #0e7490; border: 2px solid #bae6fd; border-radius: 999px; box-shadow: none; white-space: nowrap; }
+  nav.topics button.active { background: linear-gradient(135deg, #0e7490, #2563eb); color: #fff; border-color: transparent; box-shadow: 0 2px 8px rgba(37,99,235,.30); }
+  .content { min-width: 0; }
+  .panel[hidden] { display: none; }
+  @media (min-width: 980px) {
+    .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 18px; align-items: start; }
+    nav.topics { flex-direction: column; overflow: visible; padding: 0; position: sticky; top: 16px; }
+    nav.topics button { width: 100%; text-align: left; border-radius: 14px; padding: 14px 16px; }
+  }
+  /* Kartu kamar pasien per bed */
+  #beds { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 780px) { #beds { grid-template-columns: 1fr 1fr; } }
+  .bed { border: 1px solid #bae6fd; border-radius: 16px; padding: 14px; background: linear-gradient(180deg, #f0f9ff, #ffffff); }
+  .bed-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+  .avatar { flex: 0 0 auto; width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(135deg, #0e7490, #2563eb); color: #fff; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .bed-title { min-width: 0; }
+  .bed-title h3 { margin: 0; font-size: 18px; color: #0c4a6e; }
+  .bed-sub { font-size: 13px; color: #64748b; min-height: 17px; }
+  .badge { margin-left: auto; flex: 0 0 auto; padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .st-hijau { background: #dcfce7; color: #166534; }
+  .st-biru { background: #dbeafe; color: #1d4ed8; }
+  .st-kuning { background: #fef3c7; color: #92400e; }
+  .st-abu { background: #e2e8f0; color: #475569; }
+  .st-merah { background: #fee2e2; color: #b91c1c; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: #475569; margin: 0 0 14px; }
+  .legend .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .warn { display: none; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; line-height: 1.55; margin-top: 12px; }
+  .wa-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .wa-btns button { flex: 1 1 46%; width: auto; min-height: 52px; padding: 10px 6px; font-size: 14.5px; }
   .wa-btns button.visit { background: #475569; }
+  .wa-btns button.tel { background: #15803d; }
+  .wa-btns button.alat { background: #b45309; }
+  button.umum { background: linear-gradient(135deg, #b45309, #dc2626); font-size: 17px; padding: 16px; }
+  .panggil-status { font-size: 13.5px; color: #475569; margin-top: 8px; min-height: 18px; line-height: 1.5; }
+  .savebar { position: sticky; bottom: 0; padding: 14px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(242,245,247,0), #f2f5f7 35%); }
+  #btnSave { font-size: 17px; padding: 16px; }
   footer { text-align: center; font-size: 12px; color: #64748b; line-height: 1.6; padding: 8px 0 4px; }
-  #form { display: none; }
 </style>
 </head>
 <body>
 <header>
   <h1>ICU — RSUD Koja</h1>
+  <p class="sub">Data shift terakhir • <span id="clock"></span></p>
+  <span class="pill" id="pillSaved" style="display:none"></span>
 </header>
 <main>
   <div id="msg"></div>
@@ -203,59 +270,98 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     <h2>🔐 Masuk</h2>
     <label for="token">Token</label>
     <div style="position:relative">
-      <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off" style="padding-right:44px">
-      <button id="btnShowToken" type="button" aria-label="Lihat token" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;min-width:0;margin:0;padding:6px 10px;font-size:18px;line-height:1;background:transparent;border:none;box-shadow:none;color:#475569">👁</button>
+      <input type="password" id="token" placeholder="Token MCP_TOKEN" autocomplete="off" style="padding-right:48px">
+      <button id="btnShowToken" type="button" aria-label="Lihat token" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;min-width:0;min-height:0;margin:0;padding:8px 10px;font-size:18px;line-height:1;background:transparent;border:none;box-shadow:none;color:#475569">👁</button>
     </div>
     <span id="tokenLen" class="hint"></span>
-    <div style="height:10px"></div>
+    <div style="height:12px"></div>
     <button id="btnLogin" type="button">Masuk</button>
   </div>
-  <form id="form">
-    <div class="card">
-      <h2>🕐 Shift</h2>
-      <div class="row">
-        <div><label for="date">Tanggal</label><input type="date" id="date"></div>
-        <div><label for="shift">Shift</label>
-          <select id="shift"><option>Pagi</option><option>Sore</option><option>Malam</option></select>
-        </div>
+  <div id="appWrap" style="display:none">
+    <div class="layout">
+      <nav class="topics" id="navTopics">
+        <button type="button" data-topic="beranda" class="active">🏠 Beranda</button>
+        <button type="button" data-topic="tata">📋 Tata Tertib ICU</button>
+        <button type="button" data-topic="lokasi">📍 Lokasi Ruangan</button>
+        <button type="button" data-topic="berita">📰 Berita RS</button>
+        <button type="button" data-topic="info">🖼️ Infografis Kesehatan</button>
+        <button type="button" data-topic="kepuasan">😊 Hasil Kepuasan</button>
+      </nav>
+      <div class="content">
+        <form id="form">
+          <section class="panel" id="panel-beranda">
+            <div class="card">
+              <h2>🕐 Shift</h2>
+              <div class="row">
+                <div><label for="date">Tanggal</label><input type="date" id="date"></div>
+                <div><label for="shift">Shift</label>
+                  <select id="shift"><option>Pagi</option><option>Sore</option><option>Malam</option></select>
+                </div>
+              </div>
+              <label for="perawat">Perawat jaga</label>
+              <input type="text" id="perawat" placeholder="Contoh: Yuli">
+            </div>
+            <div class="card">
+              <h2>📢 Pengumuman Umum</h2>
+              <p class="hint">Satu tombol untuk memanggil SEMUA keluarga di ruang tunggu lewat suara alat ESP — pengumuman jam besuk, bukan per bed. Tombol "Info jam kunjung" per bed tetap ada seperti biasa.</p>
+              <button id="btnUmum" type="button" class="umum">📢 Umumkan Jam Besuk</button>
+              <div class="panggil-status" id="umumStatus"></div>
+            </div>
+            <div class="card">
+              <h2>🛏️ Kamar Pasien</h2>
+              <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. <b>Kata sandi keluarga</b> (nama keluarga) dipakai keluarga untuk membuka kondisi pasiennya di halaman keluarga — beritahu kata sandinya ke keluarga pasien itu saja. Baris yang kode bed-nya kosong akan diabaikan.</p>
+              <div class="legend">
+                <span><span class="dot" style="background:#22c55e"></span>Stabil</span>
+                <span><span class="dot" style="background:#3b82f6"></span>Dalam Perawatan</span>
+                <span><span class="dot" style="background:#f59e0b"></span>Perlu Perhatian</span>
+                <span><span class="dot" style="background:#94a3b8"></span>Observasi</span>
+                <span><span class="dot" style="background:#ef4444"></span>Kritis</span>
+              </div>
+              <div id="beds"></div>
+            </div>
+          </section>
+          <section class="panel" id="panel-tata" hidden>
+            <div class="card">
+              <h2>📋 Tata Tertib ICU</h2>
+              <div id="rules"></div>
+            </div>
+          </section>
+          <section class="panel" id="panel-lokasi" hidden>
+            <div class="card">
+              <h2>📍 Lokasi Ruangan</h2>
+              <p class="hint">Lokasi ruangan di sekitar ICU (mushola, toilet, kantin, parkir, dll). Baris yang isinya kosong tidak ditampilkan ke keluarga.</p>
+              <div id="lokasi"></div>
+            </div>
+          </section>
+          <section class="panel" id="panel-berita" hidden>
+            <div class="card">
+              <h2>📰 Berita RS</h2>
+              <label for="newsTitle">Judul</label>
+              <input type="text" id="newsTitle">
+              <label for="newsDate">Tanggal</label>
+              <input type="date" id="newsDate">
+              <label for="newsText">Isi berita</label>
+              <textarea id="newsText"></textarea>
+            </div>
+          </section>
+          <section class="panel" id="panel-info" hidden>
+            <div class="card">
+              <h2>🖼️ Infografis Kesehatan</h2>
+              <p class="hint">Upload gambar infografis yang sudah dibuat (misalnya dari Canva atau PowerPoint). Gambar langsung tampil di halaman keluarga. Maksimal 2 MB per gambar.</p>
+              <div id="infografis"></div>
+            </div>
+          </section>
+        </form>
+        <section class="panel" id="panel-kepuasan" hidden>
+          <div class="card" id="kepuasanCard">
+            <h2>😊 Hasil Kepuasan Keluarga</h2>
+            <div id="kepuasanSummary"><p class="hint">Memuat...</p></div>
+            <button class="secondary" id="btnKepuasanCsv" type="button">Unduh Hasil (CSV untuk Spreadsheet)</button>
+          </div>
+        </section>
+        <div class="savebar"><button id="btnSave" type="button">💾 Simpan Data Shift</button></div>
       </div>
-      <label for="perawat">Perawat jaga</label>
-      <input type="text" id="perawat" placeholder="Contoh: Yuli">
     </div>
-    <div class="card">
-      <h2>🛏️ Kondisi Pasien per Bed</h2>
-      <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. Baris yang kode bed-nya kosong akan diabaikan.</p>
-      <div id="beds"></div>
-    </div>
-    <div class="card">
-      <h2>📋 Tata Tertib ICU</h2>
-      <div id="rules"></div>
-    </div>
-    <div class="card">
-      <h2>📍 Lokasi Ruangan</h2>
-      <p class="hint">Lokasi ruangan di sekitar ICU (mushola, toilet, kantin, parkir, dll). Baris yang isinya kosong tidak ditampilkan ke keluarga.</p>
-      <div id="lokasi"></div>
-    </div>
-    <div class="card">
-      <h2>📰 Berita RS</h2>
-      <label for="newsTitle">Judul</label>
-      <input type="text" id="newsTitle">
-      <label for="newsDate">Tanggal</label>
-      <input type="date" id="newsDate">
-      <label for="newsText">Isi berita</label>
-      <textarea id="newsText"></textarea>
-    </div>
-    <div class="card">
-      <h2>🖼️ Infografis Kesehatan</h2>
-      <p class="hint">Upload gambar infografis yang sudah dibuat (misalnya dari Canva atau PowerPoint). Gambar langsung tampil di halaman keluarga. Maksimal 2 MB per gambar.</p>
-      <div id="infografis"></div>
-    </div>
-    <button id="btnSave" type="submit">Simpan Data Shift</button>
-  </form>
-  <div class="card" id="kepuasanCard" style="display:none">
-    <h2>😊 Hasil Kepuasan Keluarga</h2>
-    <div id="kepuasanSummary"><p class="hint">Memuat...</p></div>
-    <button class="secondary" id="btnKepuasanCsv" type="button">Unduh Hasil (CSV untuk Spreadsheet)</button>
   </div>
   <footer>ICU — RSUD Koja<br>Rumah Sehat Untuk Jakarta</footer>
 </main>
@@ -274,6 +380,35 @@ function waNumber(raw) {
   if (n.startsWith("0")) n = "62" + n.slice(1);
   return n;
 }
+// Jam di header (zona Asia/Jakarta). Data ini data per shift, bukan
+// data yang berubah tiap detik — karena itu tulisannya "Data shift terakhir".
+function tickClock() {
+  const now = new Date();
+  const tgl = now.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const jam = now.toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
+  $("clock").textContent = tgl + " • " + jam + " WIB";
+}
+tickClock();
+setInterval(tickClock, 20000);
+function tampilPill(iso) {
+  const el = $("pillSaved");
+  if (!iso) { el.style.display = "none"; return; }
+  const d = new Date(iso);
+  el.textContent = "🟢 Data terakhir disimpan: " + d.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB";
+  el.style.display = "inline-block";
+}
+// Navigasi topik: satu "room" per topik.
+const PANELS = ["beranda", "tata", "lokasi", "berita", "info", "kepuasan"];
+function showPanel(name) {
+  PANELS.forEach((p) => { $("panel-" + p).hidden = (p !== name); });
+  document.querySelectorAll("#navTopics button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.topic === name);
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll("#navTopics button").forEach((b) => {
+  b.addEventListener("click", () => showPanel(b.dataset.topic));
+});
 function jamBesukText() {
   let text = "Jam besuk pukul 17.00-19.00 WIB.";
   document.querySelectorAll("#rules > div").forEach((row) => {
@@ -288,34 +423,153 @@ function openWa(kind, row) {
   const num = waNumber(row.querySelector('[data-f="wa_keluarga"]').value);
   if (!num) { showMsg("Isi nomor WA keluarga dulu pada bed ini.", false); return; }
   const siapa = bed + (inisial ? " (" + inisial + ")" : "");
-  let msg;
+  let pesan;
   if (kind === "call") {
-    msg = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", mohon segera masuk ke ruang ICU untuk menerima penjelasan dari dokter/perawat jaga. Terima kasih.";
+    pesan = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", mohon segera masuk ke ruang ICU untuk menerima penjelasan dari dokter/perawat jaga. Terima kasih.";
   } else {
-    msg = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", " + jamBesukText() + " Mohon gunakan masker dan cuci tangan sebelum masuk, maksimal 1 orang pengunjung bergantian per pasien, dan dilarang foto/video. Terima kasih.";
+    pesan = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", " + jamBesukText() + " Mohon gunakan masker dan cuci tangan sebelum masuk, maksimal 1 orang pengunjung bergantian per pasien, dan dilarang foto/video. Terima kasih.";
   }
-  window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(msg), "_blank");
+  window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(pesan), "_blank");
+}
+function openTel(row) {
+  const num = waNumber(row.querySelector('[data-f="wa_keluarga"]').value);
+  if (!num) { showMsg("Isi nomor WA keluarga dulu pada bed ini.", false); return; }
+  window.location.href = "tel:+" + num;
+}
+// --- Panggil via alat ruang tunggu (v1.6.0) ---
+// Tombol keempat per bed. Mengirim nomor bed ke server; alat di ruang
+// tunggu mengambilnya lewat WiFi dan membunyikan suara bed itu.
+// Jeda wajar 3-10 detik karena alat memeriksa server tiap beberapa detik.
+async function panggilViaAlat(row, bedNo) {
+  const bedCode = row.querySelector('[data-f="bed_code"]').value.trim() || ("Bed " + bedNo);
+  const btn = row.querySelector('[data-alat="alat"]');
+  btn.disabled = true;
+  try {
+    const res = await fetch("/dashboard/panggil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: token, bed: bedNo, bed_code: bedCode }) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || ("Gagal: " + res.status));
+    showMsg("Panggilan " + bedCode + " dikirim ke alat ruang tunggu. Suara berbunyi 3-10 detik lagi.", true);
+    loadPanggilanStatus();
+  } catch (e) {
+    showMsg("Panggilan gagal dikirim. " + e.message, false);
+  }
+  btn.disabled = false;
+}
+function jamWIB(iso) { try { return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } }
+// --- Pengumuman umum jam besuk (v1.6.0 revisi) ---
+// Satu tombol untuk SEMUA keluarga di ruang tunggu. Server menyimpan
+// panggilan jenis "umum"; alat memutar file suara umum (0000.mp3) dan
+// menampilkan "JAM BESUK" di LCD. Bukan per bed.
+async function umumkanJamBesuk() {
+  const btn = $("btnUmum");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/dashboard/panggil-umum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: token }) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || ("Gagal: " + res.status));
+    showMsg("Pengumuman jam besuk dikirim ke alat ruang tunggu. Suara berbunyi 3-10 detik lagi.", true);
+    loadPanggilanStatus();
+  } catch (e) {
+    showMsg("Pengumuman gagal dikirim. " + e.message, false);
+  }
+  btn.disabled = false;
+}
+async function loadPanggilanStatus() {
+  try {
+    const res = await fetch("/dashboard/panggilan?token=" + encodeURIComponent(token));
+    if (!res.ok) return;
+    const k = await res.json();
+    const last = {};
+    (k.panggilan || []).forEach((p) => { if (!last[p.bed]) last[p.bed] = p; });
+    document.querySelectorAll("#beds > .bed").forEach((row, idx) => {
+      const el = row.querySelector('[data-panggil-status]');
+      if (!el) return;
+      const p = last[idx + 1];
+      if (!p) { el.textContent = ""; return; }
+      el.textContent = p.status === "menunggu"
+        ? "🔊 Panggilan " + (p.bed_code || ("Bed " + p.bed)) + " terkirim " + jamWIB(p.waktu) + " — menunggu alat berbunyi…"
+        : "✅ " + (p.bed_code || ("Bed " + p.bed)) + " sudah dipanggil " + jamWIB(p.dibunyikan_pada || p.waktu) + ".";
+    });
+    const umumEl = $("umumStatus");
+    if (umumEl) {
+      const u = (k.panggilan || []).find((p) => p.jenis === "umum");
+      umumEl.textContent = !u ? "" : (u.status === "menunggu"
+        ? "📢 Jam besuk diumumkan " + jamWIB(u.waktu) + " — menunggu alat berbunyi…"
+        : "✅ Jam besuk sudah diumumkan " + jamWIB(u.dibunyikan_pada || u.waktu) + ".");
+    }
+  } catch (e) {}
+}
+// --- Kartu kamar pasien (v1.6.0 revisi 14 Des) ---
+// Lencana status berwarna + lingkaran avatar huruf inisial (tanpa foto).
+// Status lama di luar daftar (misal "Membaik") tetap tampil apa adanya.
+const STATUS_LIST = ["Stabil", "Dalam Perawatan", "Perlu Perhatian", "Observasi", "Kritis"];
+const STATUS_WARNA = { "Stabil": "hijau", "Membaik": "hijau", "Dalam Perawatan": "biru", "Perlu Perhatian": "kuning", "Observasi": "abu", "Dalam pemantauan": "abu", "Kritis": "merah" };
+function hurufAvatar(inisial) {
+  let s = String(inisial || "").trim();
+  if (!s) return "🛏️";
+  s = s.replace(/^(tn|ny|nn|an|by|sdr|sdri)\.?\s*/i, "");
+  const h = s.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase();
+  return h || "🛏️";
+}
+function updateBedCard(div, i) {
+  const bedCode = div.querySelector('[data-f="bed_code"]').value.trim();
+  const inisial = div.querySelector('[data-f="inisial"]').value.trim();
+  const status = div.querySelector('[data-f="status"]').value;
+  const sandi = div.querySelector('[data-f="kata_sandi_keluarga"]').value.trim();
+  div.querySelector('[data-bed-title]').textContent = bedCode || ("Bed " + (i + 1));
+  div.querySelector('[data-bed-sub]').textContent = inisial || "Belum ada pasien";
+  div.querySelector('[data-avatar]').textContent = hurufAvatar(inisial);
+  const badge = div.querySelector('[data-badge]');
+  badge.textContent = status;
+  badge.className = "badge st-" + (STATUS_WARNA[status] || "abu");
+  // Ada pasien tapi kata sandi kosong: kondisi tidak tampil di halaman
+  // keluarga, jadi perawat diperingatkan di kartu ini.
+  div.querySelector('[data-warn]').style.display = ((bedCode || inisial) && !sandi) ? "block" : "none";
 }
 function bedRow(i, p) {
   p = p || {};
   const div = document.createElement("div");
   div.className = "bed";
   div.innerHTML =
-    "<h3>Bed " + (i + 1) + "</h3>" +
+    '<div class="bed-head"><div class="avatar" data-avatar>🛏️</div>' +
+    '<div class="bed-title"><h3 data-bed-title>Bed ' + (i + 1) + '</h3><div class="bed-sub" data-bed-sub></div></div>' +
+    '<span class="badge st-abu" data-badge>Stabil</span></div>' +
     '<div class="row"><div><label>Kode bed</label><input data-f="bed_code" placeholder="Bed 3"></div>' +
     '<div><label>Inisial pasien</label><input data-f="inisial" placeholder="Tn. Y"></div></div>' +
-    '<label>Status</label><select data-f="status"><option>Stabil</option><option>Membaik</option><option>Dalam pemantauan</option><option>Kritis</option></select>' +
+    '<label>Status</label><select data-f="status"></select>' +
     '<label>Ringkasan singkat</label><textarea data-f="ringkasan" placeholder="Kondisi stabil, tanda vital dalam batas normal."></textarea>' +
     '<label>No. WA keluarga</label><input data-f="wa_keluarga" inputmode="tel" placeholder="08xxxxxxxxxx">' +
+    '<label>🔑 Kata sandi keluarga (nama keluarga)</label><input data-f="kata_sandi_keluarga" placeholder="Contoh: Keluarga Hartono" autocomplete="off">' +
+    '<div class="warn" data-warn>⚠ Kata sandi keluarga belum diisi — kondisi tidak tampil di halaman keluarga.</div>' +
     '<div class="wa-btns"><button type="button" data-wa="call">Panggil keluarga masuk</button>' +
-    '<button type="button" class="visit" data-wa="visit">Info jam kunjung</button></div>';
+    '<button type="button" class="visit" data-wa="visit">Info jam kunjung</button>' +
+    '<button type="button" class="tel" data-tel="tel">☎ Telepon keluarga</button>' +
+    '<button type="button" class="alat" data-alat="alat">🔊 Panggil via Alat</button></div>' +
+    '<div class="panggil-status" data-panggil-status></div>';
   div.querySelector('[data-f="bed_code"]').value = esc(p.bed_code);
   div.querySelector('[data-f="inisial"]').value = esc(p.inisial);
-  div.querySelector('[data-f="status"]').value = esc(p.status) || "Stabil";
+  const sel = div.querySelector('[data-f="status"]');
+  const pilihan = STATUS_LIST.slice();
+  if (p.status && pilihan.indexOf(p.status) < 0) pilihan.unshift(p.status);
+  pilihan.forEach((st) => {
+    const opt = document.createElement("option");
+    opt.value = st;
+    opt.textContent = st;
+    sel.appendChild(opt);
+  });
+  sel.value = esc(p.status) || "Stabil";
   div.querySelector('[data-f="ringkasan"]').value = esc(p.ringkasan);
   div.querySelector('[data-f="wa_keluarga"]').value = esc(p.wa_keluarga);
+  div.querySelector('[data-f="kata_sandi_keluarga"]').value = esc(p.kata_sandi_keluarga);
+  ["bed_code", "inisial", "kata_sandi_keluarga"].forEach((f) => {
+    div.querySelector('[data-f="' + f + '"]').addEventListener("input", () => updateBedCard(div, i));
+  });
+  sel.addEventListener("change", () => updateBedCard(div, i));
   div.querySelector('[data-wa="call"]').addEventListener("click", () => openWa("call", div));
   div.querySelector('[data-wa="visit"]').addEventListener("click", () => openWa("visit", div));
+  div.querySelector('[data-tel="tel"]').addEventListener("click", () => openTel(div));
+  div.querySelector('[data-alat="alat"]').addEventListener("click", () => panggilViaAlat(div, i + 1));
+  updateBedCard(div, i);
   return div;
 }
 function ruleRow(i, r) {
@@ -390,7 +644,10 @@ async function loadData() {
   $("newsDate").value = esc(news.date);
   $("newsText").value = esc(news.text);
   window._oldData = d;
+  tampilPill(d._file_diubah_pada);
   loadKepuasan();
+  loadPanggilanStatus();
+  if (!window._panggilTimer) window._panggilTimer = setInterval(loadPanggilanStatus, 15000);
 }
 async function loadKepuasan() {
   const box = $("kepuasanSummary");
@@ -405,15 +662,14 @@ async function loadKepuasan() {
       html += '<p class="hint">Terbaru:</p>' + k.latest.map((e) => '<p class="hint">' + esc(e.waktu) + ' — pelayanan: ' + esc(e.q1) + ', TKI: ' + esc(e.q2) + '</p>').join('');
     }
     box.innerHTML = html;
-    $("kepuasanCard").style.display = "block";
   } catch (e) {
     box.innerHTML = '<p class="hint">Belum ada jawaban kepuasan.</p>';
-    $("kepuasanCard").style.display = "block";
   }
 }
 $("btnKepuasanCsv").addEventListener("click", () => {
   window.location.href = "/dashboard/kepuasan.csv?token=" + encodeURIComponent(token);
 });
+$("btnUmum").addEventListener("click", umumkanJamBesuk);
 $("btnShowToken").addEventListener("click", () => {
   const f = $("token");
   const show = f.type === "password";
@@ -430,11 +686,10 @@ $("btnLogin").addEventListener("click", async () => {
   try {
     await loadData();
     $("login").style.display = "none";
-    $("form").style.display = "block";
+    $("appWrap").style.display = "block";
   } catch (e) { showMsg(e.message, false); }
 });
-$("form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function doSave() {
   const btn = $("btnSave"); btn.disabled = true; btn.textContent = "Menyimpan...";
   try {
     const old = window._oldData || {};
@@ -447,7 +702,8 @@ $("form").addEventListener("submit", async (e) => {
         inisial: row.querySelector('[data-f="inisial"]').value.trim(),
         status: row.querySelector('[data-f="status"]').value,
         ringkasan: row.querySelector('[data-f="ringkasan"]').value.trim(),
-        wa_keluarga: row.querySelector('[data-f="wa_keluarga"]').value.trim()
+        wa_keluarga: row.querySelector('[data-f="wa_keluarga"]').value.trim(),
+        kata_sandi_keluarga: row.querySelector('[data-f="kata_sandi_keluarga"]').value.trim()
       });
     });
     const rules = [];
@@ -493,26 +749,52 @@ $("form").addEventListener("submit", async (e) => {
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || ("Gagal menyimpan (" + res.status + ")."));
     window._oldData = data;
-    showMsg("Tersimpan. Xiaozhi sekarang menjawab dari data shift ini.", true);
+    tampilPill(new Date().toISOString());
+    showMsg("Tersimpan. Xiaozhi dan halaman keluarga sekarang memakai data shift ini.", true);
   } catch (err) { showMsg(err.message, false); }
-  btn.disabled = false; btn.textContent = "Simpan Data Shift";
-});
+  btn.disabled = false; btn.textContent = "💾 Simpan Data Shift";
+}
+$("btnSave").addEventListener("click", doSave);
+$("form").addEventListener("submit", (e) => { e.preventDefault(); doSave(); });
 </script>
 </body>
 </html>`;
 
 // --- Halaman keluarga (publik, tanpa token): info ICU + kepuasan ---
-// Menampilkan data singkat pasien (kode bed / inisial saja), tata tertib,
-// lokasi ruangan, berita RS, infografis, dan penilaian kepuasan keluarga.
+// Kamar pasien tampil TERKUNCI (kode bed + ikon gembok saja). Kondisi
+// pasien (inisial/status/ringkasan) TIDAK ada di HTML ini; keluarga
+// membukanya dengan kata sandi keluarga (nama keluarga) lewat
+// POST /keluarga/buka, dan pemeriksaan kata sandi dilakukan di server.
+// Informasi lain (tata tertib, lokasi, berita, infografis, kepuasan)
+// tetap terbuka tanpa kata sandi. Nomor WA keluarga dan kata sandi
+// tidak pernah tampil di halaman ini.
 function escHtml(v) {
   return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+// Warna lencana status, dihitung di server. Halaman keluarga hanya
+// menerima nama warnanya, jadi kata status tidak ada di HTML publik.
+function warnaStatus(status) {
+  switch (String(status || "")) {
+    case "Stabil": case "Membaik": return "hijau";
+    case "Dalam Perawatan": return "biru";
+    case "Perlu Perhatian": return "kuning";
+    case "Kritis": return "merah";
+    default: return "abu"; // Observasi, Dalam pemantauan, dan lainnya
+  }
+}
 function keluargaPage(d) {
   const s = d.shift_terakhir || {};
-  const pasien = (s.pasien || []).map((p) => `
-    <div class="bed"><b>${escHtml(p.bed_code)} (${escHtml(p.inisial)})</b>
-    <span class="status">${escHtml(p.status)}</span>
-    <p>${escHtml(p.ringkasan)}</p></div>`).join("") || "<p>Data pasien shift ini belum tersedia.</p>";
+  const kamar = (s.pasien || []).filter((p) => String(p.bed_code || "").trim()).map((p) => `
+    <div class="kamar" data-bed="${escHtml(p.bed_code)}">
+      <div class="kamar-head"><span class="kamar-nama">🛏️ ${escHtml(p.bed_code)}</span><span class="gembok" data-gembok>🔒</span></div>
+      <p class="kamar-hint">Masukkan kata sandi keluarga dari perawat jaga untuk melihat kondisi pasien.</p>
+      <div class="buka-row">
+        <input type="text" data-sandi placeholder="Kata sandi keluarga (nama keluarga)" autocomplete="off" enterkeyhint="go">
+        <button type="button" data-buka>Buka Kondisi</button>
+      </div>
+      <p class="kamar-msg" data-msg></p>
+      <div class="kamar-isi" data-isi style="display:none"></div>
+    </div>`).join("") || "<p>Data pasien shift ini belum tersedia. Silakan tanya ke perawat jaga.</p>";
   const rules = (d.tata_tertib_icu || []).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Belum ada tata tertib.</li>";
   const lokasi = (d.lokasi_ruangan || []).filter((r) => (r.text || "").trim()).map((r) => `<li><b>${escHtml(r.title)}:</b> ${escHtml(r.text)}</li>`).join("") || "<li>Lokasi ruangan belum diisi. Silakan tanya ke perawat jaga.</li>";
   const berita = (d.berita_rs || []).map((n) => `<div class="news"><b>${escHtml(n.title)}</b> (${escHtml(n.date)})<p>${escHtml(n.text)}</p></div>`).join("") || "<p>Belum ada berita RS.</p>";
@@ -527,27 +809,46 @@ function keluargaPage(d) {
 <title>Informasi ICU — RSUD Koja</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 220px, #f2f5f7 220px); color: #1c2b33; min-height: 100vh; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: linear-gradient(180deg, #e0f2f7 0%, #f2f7f9 240px, #f2f5f7 240px); color: #1c2b33; min-height: 100vh; }
   header { background: linear-gradient(135deg, #0e7490 0%, #0891b2 55%, #2563eb 100%); color: #fff; padding: 22px 16px 20px; }
   header h1 { margin: 0; font-size: 22px; }
-  header p { margin: 6px 0 0; font-size: 13px; opacity: .92; }
+  header p { margin: 6px 0 0; font-size: 13.5px; opacity: .95; }
   main { max-width: 720px; margin: 0 auto; padding: 16px 12px 40px; }
   .card { background: #fff; border: 1px solid #dbeafe; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(14,116,144,.10); }
   .card h2 { margin: 0 0 12px; font-size: 17px; color: #0e7490; }
-  .bed { border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: linear-gradient(180deg, #f0f9ff, #f8fafc); }
-  .bed p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
-  .status { float: right; background: #dcfce7; color: #166534; border-radius: 20px; padding: 2px 10px; font-size: 13px; }
-  ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14px; }
-  .news p, .info p { margin: 4px 0 12px; font-size: 14px; line-height: 1.5; }
+  .hint { font-size: 13.5px; color: #64748b; line-height: 1.55; margin: 0 0 14px; }
+  .kamar { border: 1px solid #bae6fd; border-radius: 16px; padding: 14px; margin-bottom: 12px; background: linear-gradient(180deg, #f0f9ff, #ffffff); }
+  .kamar-head { display: flex; align-items: center; justify-content: space-between; }
+  .kamar-nama { font-size: 18px; font-weight: 800; color: #0c4a6e; }
+  .gembok { font-size: 22px; }
+  .kamar-hint { font-size: 13.5px; color: #64748b; line-height: 1.55; margin: 8px 0 10px; }
+  .buka-row { display: flex; gap: 8px; }
+  .buka-row input { flex: 1; min-width: 0; padding: 12px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 10px; min-height: 52px; }
+  .buka-row input:focus { outline: none; border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8,145,178,.15); }
+  .buka-row button { flex: 0 0 auto; padding: 12px 18px; font-size: 15.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 10px; cursor: pointer; min-height: 52px; }
+  .buka-row button:disabled { opacity: .6; }
+  .kamar-msg { color: #b91c1c; font-size: 14px; line-height: 1.5; margin: 8px 0 0; min-height: 0; }
+  .kamar-msg:empty { margin: 0; }
+  .isi-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+  .isi-head b { font-size: 16.5px; color: #0c4a6e; }
+  .badge { flex: 0 0 auto; padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .w-hijau { background: #dcfce7; color: #166534; }
+  .w-biru { background: #dbeafe; color: #1d4ed8; }
+  .w-kuning { background: #fef3c7; color: #92400e; }
+  .w-abu { background: #e2e8f0; color: #475569; }
+  .w-merah { background: #fee2e2; color: #b91c1c; }
+  .kamar-isi p { margin: 8px 0 0; font-size: 14.5px; line-height: 1.6; }
+  ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14.5px; }
+  .news p, .info p { margin: 4px 0 12px; font-size: 14.5px; line-height: 1.55; }
   .info img { width: 100%; border-radius: 10px; margin-bottom: 6px; }
   .faces { display: flex; gap: 10px; }
-  .faces button { flex: 1; padding: 12px 4px; font-size: 15px; background: #f0f9ff; border: 2px solid #bae6fd; border-radius: 12px; cursor: pointer; color: #1c2b33; }
+  .faces button { flex: 1; padding: 12px 4px; font-size: 15px; background: #f0f9ff; border: 2px solid #bae6fd; border-radius: 12px; cursor: pointer; color: #1c2b33; min-height: 76px; }
   .faces button .emo { font-size: 34px; display: block; }
   .faces button.picked { border-color: #0891b2; background: #cffafe; }
-  #btnKirim { width: 100%; padding: 14px; margin-top: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; }
+  #btnKirim { width: 100%; padding: 14px; margin-top: 14px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7490, #2563eb); border: 0; border-radius: 12px; cursor: pointer; min-height: 52px; }
   #btnKirim:disabled { opacity: .5; }
-  #thanks { display: none; padding: 12px; border-radius: 10px; background: #dcfce7; color: #166534; font-size: 14px; margin-top: 12px; }
-  .q { font-weight: 600; font-size: 14px; margin: 14px 0 8px; }
+  #thanks { display: none; padding: 12px; border-radius: 10px; background: #dcfce7; color: #166534; font-size: 14.5px; margin-top: 12px; }
+  .q { font-weight: 600; font-size: 14.5px; margin: 14px 0 8px; }
   footer { text-align: center; font-size: 12px; color: #64748b; line-height: 1.6; }
 </style>
 </head>
@@ -557,7 +858,10 @@ function keluargaPage(d) {
   <p>Data shift terakhir: ${escHtml(s.shift || "-")}, ${escHtml(s.date || "-")} • Perawat jaga: ${escHtml(s.perawat_jaga || "-")}</p>
 </header>
 <main>
-  <div class="card"><h2>🛏️ Kondisi Pasien</h2>${pasien}</div>
+  <div class="card"><h2>🛏️ Kamar Pasien</h2>
+    <p class="hint">Demi privasi, kondisi tiap pasien hanya bisa dibuka oleh keluarganya sendiri. Masukkan kata sandi keluarga (nama keluarga) yang diberikan perawat jaga pada kamar pasien Anda.</p>
+    ${kamar}
+  </div>
   <div class="card"><h2>📋 Tata Tertib ICU</h2><ul>${rules}</ul></div>
   <div class="card"><h2>📍 Lokasi Ruangan</h2><ul>${lokasi}</ul></div>
   <div class="card"><h2>📰 Berita RS</h2>${berita}</div>
@@ -578,9 +882,49 @@ function keluargaPage(d) {
     <button id="btnKirim" disabled>Kirim Penilaian</button>
     <div id="thanks">Terima kasih atas penilaian Anda. 🙏</div>
   </div>
-  <footer>RSUD Koja — Rumah Sehat Untuk Jakarta<br>Halaman ini hanya menampilkan data singkat. Untuk obat, diagnosis, atau keputusan medis, silakan tanya langsung ke perawat / dokter jaga.</footer>
+  <footer>RSUD Koja — Rumah Sehat Untuk Jakarta<br>Kondisi pasien hanya tampil setelah kata sandi keluarga dimasukkan. Untuk obat, diagnosis, atau keputusan medis, silakan tanya langsung ke perawat / dokter jaga.</footer>
 </main>
 <script>
+// Membuka kondisi pasien dengan kata sandi keluarga. Pemeriksaan kata
+// sandi dilakukan di server; kondisi tidak ada di halaman ini sebelum
+// kata sandi benar. Isi ditampilkan memakai textContent (aman dari
+// sisipan HTML).
+async function bukaKamar(card) {
+  const bed = card.getAttribute("data-bed");
+  const input = card.querySelector("[data-sandi]");
+  const btn = card.querySelector("[data-buka]");
+  const msgEl = card.querySelector("[data-msg]");
+  const sandi = input.value.trim();
+  if (!sandi) { msgEl.textContent = "Isi kata sandi keluarga dulu ya."; input.focus(); return; }
+  btn.disabled = true; btn.textContent = "Membuka..."; msgEl.textContent = "";
+  try {
+    const res = await fetch("/keluarga/buka", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bed_code: bed, kata_sandi: sandi }) });
+    const out = await res.json();
+    if (!res.ok) { msgEl.textContent = (out && out.error) || "Kata sandi salah. Coba lagi atau tanyakan ke perawat jaga."; return; }
+    const isi = card.querySelector("[data-isi]");
+    isi.innerHTML = "";
+    const head = document.createElement("div"); head.className = "isi-head";
+    const nama = document.createElement("b"); nama.textContent = out.bed_code + " (" + out.inisial + ")";
+    const badge = document.createElement("span"); badge.className = "badge w-" + (out.warna || "abu"); badge.textContent = out.status;
+    head.appendChild(nama); head.appendChild(badge);
+    const p = document.createElement("p"); p.textContent = out.ringkasan;
+    isi.appendChild(head); isi.appendChild(p);
+    isi.style.display = "block";
+    card.querySelector(".buka-row").style.display = "none";
+    card.querySelector(".kamar-hint").style.display = "none";
+    card.querySelector("[data-gembok]").textContent = "🔓";
+  } catch (e) {
+    msgEl.textContent = "Gagal menghubungi server. Coba lagi.";
+  } finally {
+    btn.disabled = false; btn.textContent = "Buka Kondisi";
+  }
+}
+document.querySelectorAll(".kamar").forEach((card) => {
+  card.querySelector("[data-buka]").addEventListener("click", () => bukaKamar(card));
+  card.querySelector("[data-sandi]").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); bukaKamar(card); }
+  });
+});
 const pick = { q1: "", q2: "" };
 function bindFaces(id, key) {
   document.querySelectorAll("#" + id + " button").forEach((b) => {
@@ -614,6 +958,8 @@ document.getElementById("btnKirim").addEventListener("click", async () => {
 }
 
 const app = express();
+// IP asli pengunjung di balik proxy Railway (untuk batas percobaan kata sandi).
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
 
 // Cek kesehatan — buka di browser untuk memastikan server hidup
@@ -636,7 +982,11 @@ app.get("/dashboard", (_req, res) => {
 app.get("/dashboard/data", async (req, res) => {
   if (!checkDashboardToken(req, res)) return;
   try {
-    res.json(await loadData());
+    const d = await loadData();
+    // Waktu data.json terakhir diubah, untuk indikator "Data terakhir
+    // disimpan" di dashboard. Hanya untuk dashboard bertoken.
+    try { d._file_diubah_pada = (await stat(join(__dirname, "data.json"))).mtime.toISOString(); } catch {}
+    res.json(d);
   } catch {
     res.status(500).json({ error: "data.json tidak bisa dibaca." });
   }
@@ -664,6 +1014,7 @@ async function loadKepuasan() {
 }
 app.get("/keluarga", async (_req, res) => {
   try {
+    res.set("Cache-Control", "no-store");
     res.type("html").send(keluargaPage(await loadData()));
   } catch {
     res.status(500).send("Data tidak bisa dibaca.");
@@ -681,6 +1032,48 @@ app.post("/keluarga/kepuasan", async (req, res) => {
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: "Gagal menyimpan jawaban." });
+  }
+});
+// Keluarga membuka kondisi pasiennya dengan kata sandi keluarga (nama
+// keluarga yang diisi perawat di dashboard). Pemeriksaan kata sandi di
+// server: kondisi tidak ada di HTML /keluarga sebelum kata sandi benar.
+// Pencocokan mengabaikan huruf besar/kecil dan spasi berlebih. Percobaan
+// salah dibatasi (maks 10x per kamar per 10 menit per IP) agar kata sandi
+// tidak mudah ditebak berulang. Kata sandi tidak pernah dikembalikan,
+// dan respons hanya berisi inisial/status/ringkasan kamar itu.
+const percobaanBuka = new Map(); // kunci: ip|bed -> { gagal, sejak }
+function normalisasiSandi(v) { return String(v || "").trim().toLowerCase().replace(/\s+/g, " "); }
+app.post("/keluarga/buka", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const bedCode = String(req.body?.bed_code || "").trim();
+  const sandi = normalisasiSandi(req.body?.kata_sandi);
+  if (!bedCode || !sandi) return res.status(400).json({ ok: false, error: "Isi kata sandi keluarga dulu ya." });
+  const kunci = (req.ip || "?") + "|" + bedCode.toLowerCase();
+  const now = Date.now();
+  let rec = percobaanBuka.get(kunci);
+  if (rec && now - rec.sejak > 10 * 60 * 1000) { percobaanBuka.delete(kunci); rec = undefined; }
+  if (rec && rec.gagal >= 10) {
+    return res.status(429).json({ ok: false, error: "Terlalu banyak percobaan salah. Tunggu 10 menit, atau tanyakan kata sandinya ke perawat jaga." });
+  }
+  try {
+    const d = await loadData();
+    const pasien = (d.shift_terakhir && d.shift_terakhir.pasien) || [];
+    const p = pasien.find((x) => String(x.bed_code || "").trim().toLowerCase() === bedCode.toLowerCase());
+    if (!p) return res.status(404).json({ ok: false, error: "Kamar tidak ditemukan pada data shift terakhir. Silakan tanya ke perawat jaga." });
+    const sandiBenar = normalisasiSandi(p.kata_sandi_keluarga);
+    if (!sandiBenar) return res.status(403).json({ ok: false, error: "Kata sandi belum diatur untuk kamar ini. Silakan tanyakan ke perawat jaga." });
+    if (sandi !== sandiBenar) {
+      if (!rec) { rec = { gagal: 0, sejak: now }; percobaanBuka.set(kunci, rec); }
+      rec.gagal += 1;
+      if (percobaanBuka.size > 500) {
+        for (const [k, v] of percobaanBuka) { if (now - v.sejak > 10 * 60 * 1000) percobaanBuka.delete(k); }
+      }
+      return res.status(401).json({ ok: false, error: "Kata sandi salah. Periksa kembali nama keluarga yang diberikan perawat jaga." });
+    }
+    percobaanBuka.delete(kunci);
+    res.json({ ok: true, bed_code: p.bed_code, inisial: p.inisial, status: p.status, ringkasan: p.ringkasan, warna: warnaStatus(p.status) });
+  } catch {
+    res.status(500).json({ ok: false, error: "Data tidak bisa dibaca. Coba lagi." });
   }
 });
 app.get("/dashboard/kepuasan", async (req, res) => {
@@ -717,6 +1110,10 @@ app.post("/dashboard/save", async (req, res) => {
         status: String(p.status || "Stabil").slice(0, 30),
         ringkasan: String(p.ringkasan || "").slice(0, 500),
         wa_keluarga: String(p.wa_keluarga || "").replace(/[^0-9+]/g, "").slice(0, 20),
+        // Kata sandi keluarga (nama keluarga) untuk membuka kondisi di
+        // halaman /keluarga. Hanya tersimpan di data.json + dashboard
+        // bertoken; tidak dikembalikan tool MCP / alat / halaman publik.
+        kata_sandi_keluarga: String(p.kata_sandi_keluarga || "").trim().slice(0, 60),
       })),
     },
     tata_tertib_icu: (data.tata_tertib_icu || []).slice(0, 10).map((r) => ({
@@ -752,6 +1149,92 @@ app.post("/dashboard/save", async (req, res) => {
   } catch {
     res.status(500).json({ error: "Gagal menyimpan data.json." });
   }
+});
+
+// --- Panggilan keluarga via alat ruang tunggu (v1.6.0) ---
+// Hanya nomor bed + waktu yang disimpan (panggilan.json). Tidak ada nama,
+// nomor WA keluarga, atau kondisi pasien di sini maupun di alat.
+// Panggilan per bed: jenis "per-bed". Pengumuman jam besuk: jenis "umum".
+// GET /alat/panggilan ikut mengembalikan inisial pasien bed itu (dari
+// data.json) untuk ditampilkan di LCD — suara tetap hanya nomor bed.
+const PANGGILAN_FILE = join(__dirname, "panggilan.json");
+async function loadPanggilan() {
+  try {
+    const list = JSON.parse(await readFile(PANGGILAN_FILE, "utf-8"));
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+async function savePanggilan(list) {
+  await writeFile(PANGGILAN_FILE, JSON.stringify(list.slice(-50), null, 2), "utf-8");
+}
+// Dashboard: perawat menekan tombol "Panggil via Alat" pada satu bed.
+app.post("/dashboard/panggil", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const bed = Number(req.body?.bed);
+  if (!Number.isInteger(bed) || bed < 1 || bed > 12) return res.status(400).json({ error: "Nomor bed harus 1-12." });
+  try {
+    let list = await loadPanggilan();
+    list = list.filter((p) => !(p.status === "menunggu" && p.bed === bed));
+    const call = { id: Date.now(), jenis: "per-bed", bed, bed_code: String(req.body?.bed_code || ("Bed " + bed)).slice(0, 20), waktu: new Date().toISOString(), status: "menunggu" };
+    list.push(call);
+    await savePanggilan(list);
+    res.json({ ok: true, panggilan: call });
+  } catch { res.status(500).json({ error: "Gagal menyimpan panggilan." }); }
+});
+// Dashboard: perawat menekan SATU tombol "📢 Umumkan Jam Besuk" untuk
+// SEMUA keluarga di ruang tunggu (bukan per bed). Disimpan dengan jenis
+// "umum" agar alat membedakannya dari panggilan per bed.
+app.post("/dashboard/panggil-umum", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  try {
+    let list = await loadPanggilan();
+    list = list.filter((p) => !(p.status === "menunggu" && p.jenis === "umum"));
+    const call = { id: Date.now(), jenis: "umum", bed: 0, bed_code: "Umum", waktu: new Date().toISOString(), status: "menunggu" };
+    list.push(call);
+    await savePanggilan(list);
+    res.json({ ok: true, panggilan: call });
+  } catch { res.status(500).json({ error: "Gagal menyimpan pengumuman." }); }
+});
+// Dashboard: status panggilan terakhir per bed + pengumuman umum terakhir.
+app.get("/dashboard/panggilan", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const list = await loadPanggilan();
+  res.json({ panggilan: list.slice(-20).reverse() });
+});
+// Alat (ESP-01): mengambil panggilan tertua yang masih menunggu.
+// Ikut mengembalikan jenis ("per-bed" / "umum") dan inisial pasien bed itu
+// (dari data.json) untuk ditampilkan di LCD. Suara tetap hanya nomor bed;
+// inisial hanya tampil di LCD, sama seperti yang tampil publik di /keluarga.
+app.get("/alat/panggilan", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const list = await loadPanggilan();
+  const next = list.find((p) => p.status === "menunggu");
+  if (!next) return res.json({ ada: false });
+  let inisial = "";
+  if (next.jenis !== "umum" && next.bed >= 1 && next.bed <= 12) {
+    try {
+      const d = await loadData();
+      const pasien = (d.shift_terakhir && d.shift_terakhir.pasien) || [];
+      const cocok = pasien.find((p) => p.bed_code === next.bed_code) || pasien[next.bed - 1] || {};
+      inisial = String(cocok.inisial || "").slice(0, 20);
+    } catch { inisial = ""; }
+  }
+  res.json({ ada: true, id: next.id, jenis: next.jenis || "per-bed", bed: next.bed, bed_code: next.bed_code, waktu: next.waktu, inisial });
+});
+// Alat (ESP-01): melapor bahwa panggilan sudah dibunyikan.
+app.post("/alat/selesai", async (req, res) => {
+  if (!checkDashboardToken(req, res)) return;
+  const id = Number(req.body?.id);
+  if (!id) return res.status(400).json({ error: "id panggilan tidak ada." });
+  try {
+    const list = await loadPanggilan();
+    const p = list.find((x) => x.id === id);
+    if (!p) return res.status(404).json({ error: "Panggilan tidak ditemukan." });
+    p.status = "dibunyikan";
+    p.dibunyikan_pada = new Date().toISOString();
+    await savePanggilan(list);
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: "Gagal menyimpan status panggilan." }); }
 });
 
 function checkAuth(req, res) {
