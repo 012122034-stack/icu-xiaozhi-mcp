@@ -91,6 +91,12 @@ const PORT = Number(process.env.PORT || 3000);
 // menjadi kosong agar perawat memilih ulang. Perilaku suara Xiaozhi
 // tidak berubah di versi ini. Upload pagi hari, nama file persis
 // server.mjs, lalu isi ulang data + kata sandi sebelum 17.00.
+// v1.6.3 (editan teks dashboard Eywa malam 14 Des, setelah v1.6.2 live):
+// paragraf penjelasan di kartu Pengumuman Umum dihapus; paragraf
+// petunjuk di bagian kamar pasien dihapus; judul bagian
+// "🛏️ Kamar Pasien" diganti "🛏️ Kondisi pasien". Tab
+// "🛏️ Kondisi Pasien", tombol Umumkan Jam Besuk, status panggilan,
+// legenda status, dan semua fitur lain tidak berubah.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
 
 // Pilihan ringkasan v1.6.2 (wording Eywa). Nilai tersimpan lama
@@ -129,7 +135,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.2" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.3" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -353,13 +359,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
             </div>
             <div class="card">
               <h2>📢 Pengumuman Umum</h2>
-              <p class="hint">Satu tombol untuk memanggil SEMUA keluarga di ruang tunggu lewat suara alat ESP — pengumuman jam besuk, bukan per bed. Tombol "Info jam kunjung" per bed tetap ada seperti biasa.</p>
               <button id="btnUmum" type="button" class="umum">📢 Umumkan Jam Besuk</button>
               <div class="panggil-status" id="umumStatus"></div>
             </div>
             <div class="card">
-              <h2>🛏️ Kamar Pasien</h2>
-              <p class="hint">Isi singkat saja. Jangan isi nama lengkap, NIK, atau isi rekam medis. <b>Kata sandi keluarga</b> (nama keluarga) dipakai keluarga untuk membuka kondisi pasiennya di halaman keluarga — beritahu kata sandinya ke keluarga pasien itu saja, dan pastikan kata sandi tiap bed <b>berbeda</b>. Kartu yang inisialnya kosong tidak disimpan.</p>
+              <h2>🛏️ Kondisi pasien</h2>
               <div class="legend">
                 <span><span class="dot" style="background:#ef4444"></span>Kritis</span>
                 <span><span class="dot" style="background:#22c55e"></span>Stabil</span>
