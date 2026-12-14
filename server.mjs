@@ -77,7 +77,45 @@ const PORT = Number(process.env.PORT || 3000);
 // (6) Lokasi Ruangan 20 baris; (7) tombol "Telepon keluarga" dihapus.
 // Upload pagi hari (jangan saat jam besuk), nama file harus persis
 // server.mjs, lalu isi ulang data + kata sandi sebelum 17.00.
+// v1.6.2 (masukan Eywa malam 14 Des, setelah v1.6.1 live): (1) teks WA
+// otomatis tombol "Info jam kunjung" dibersihkan dari pengulangan
+// masker/cuci tangan — kalimat "Mohon gunakan masker dan cuci tangan
+// sebelum masuk," dihapus dan pengingatnya menjadi "cuci tangan sebelum
+// dan sesudah besuk"; teks WA ini sekarang tetap (tidak dirangkai dari
+// isi tata tertib) agar tidak dobel lagi. Teks tombol "Panggil keluarga
+// masuk" tidak berubah (tidak ada pengulangan). (2) Pilihan dropdown
+// Ringkasan diganti wording baru Eywa dan pilihan tambahan teks lama di
+// paling bawah dihapus; nilai ringkasan tersimpan lama dipetakan otomatis
+// ke pilihan terdekat saat dashboard dimuat dan ternormalisasi saat
+// simpan (juga saat ditampilkan ke keluarga/Xiaozhi), teks tak dikenal
+// menjadi kosong agar perawat memilih ulang. Perilaku suara Xiaozhi
+// tidak berubah di versi ini. Upload pagi hari, nama file persis
+// server.mjs, lalu isi ulang data + kata sandi sebelum 17.00.
 const TOKEN = (process.env.MCP_TOKEN || "").trim();
+
+// Pilihan ringkasan v1.6.2 (wording Eywa). Nilai tersimpan lama
+// dipetakan ke pilihan terdekat; teks lain yang tidak dikenal menjadi
+// kosong (perawat memilih ulang) dan tidak ditampilkan sebagai pilihan.
+const RINGKASAN_BARU = [
+  "Dalam Perawatan Intensif & Pemantauan Ketat",
+  "Dalam Pemantauan, Masih Menggunakan Alat Bantu Napas",
+  "Dalam Pemantauan, Tanpa Alat Bantu Napas",
+  "Persiapan Pindah Ruangan",
+];
+function normalisasiRingkasan(v) {
+  const s = String(v || "").trim().replace(/\s+/g, " ");
+  if (!s) return "";
+  if (RINGKASAN_BARU.includes(s)) return s;
+  const low = s.toLowerCase();
+  if (low === "dalam pemantauan ketat dan intensif") return RINGKASAN_BARU[0];
+  if (low === "dalam pemantauan kondisi stabil menggunakan alat bantu nafas") return RINGKASAN_BARU[1];
+  if (low === "dalam pemantauan kondisi stabil tanpa alat bantu nafas") return RINGKASAN_BARU[2];
+  if (low === "persiapan pindah ruangan") return RINGKASAN_BARU[3];
+  // Teks template lama.
+  if (low.includes("obat-obatan") && low.includes("alat bantu nafas")) return RINGKASAN_BARU[1];
+  if (low === "kondisi stabil, tanda vital dalam batas normal.") return RINGKASAN_BARU[2];
+  return "";
+}
 
 async function loadData() {
   const raw = await readFile(join(__dirname, "data.json"), "utf-8");
@@ -91,7 +129,7 @@ function guardrailText() {
 }
 
 function createServer() {
-  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.1" });
+  const server = new McpServer({ name: "icu-waiting-room", version: "1.6.2" });
 
   server.tool(
     "get_kondisi_pasien",
@@ -109,9 +147,10 @@ function createServer() {
       if (!list.length) {
         return { content: [{ type: "text", text: `Tidak ada data untuk ${bed_code} pada shift terakhir (${s.shift}, ${s.date}, perawat jaga: ${s.perawat_jaga}). Silakan tanya ke perawat jaga.` }] };
       }
-      const text = list.map((p) =>
-        `${p.bed_code} (${p.inisial}): status ${p.status}. ${p.ringkasan}`
-      ).join("\n") + `\n\nShift: ${s.shift}, ${s.date}. Perawat jaga: ${s.perawat_jaga}.`;
+      const text = list.map((p) => {
+        const ringkasan = normalisasiRingkasan(p.ringkasan);
+        return `${p.bed_code} (${p.inisial}): status ${p.status}.` + (ringkasan ? " " + ringkasan : "");
+      }).join("\n") + `\n\nShift: ${s.shift}, ${s.date}. Perawat jaga: ${s.perawat_jaga}.`;
       return { content: [{ type: "text", text }] };
     }
   );
@@ -418,14 +457,8 @@ function showPanel(name) {
 document.querySelectorAll("#navTopics button").forEach((b) => {
   b.addEventListener("click", () => showPanel(b.dataset.topic));
 });
-function jamBesukText() {
-  let text = "Jam besuk pukul 17.00-19.00 WIB.";
-  document.querySelectorAll("#rules > div").forEach((row) => {
-    const t = row.querySelector('[data-f="title"]').value || "";
-    if (t.toLowerCase().includes("besuk")) text = row.querySelector('[data-f="text"]').value.trim() || text;
-  });
-  return text;
-}
+// Teks WA "Info jam kunjung" sengaja tetap (v1.6.2), tidak dirangkai
+// dari isi tata tertib, agar pengingat masker/cuci tangan tidak dobel.
 function openWa(kind, row, bedNo) {
   const bed = "Bed " + bedNo;
   const inisial = row.querySelector('[data-f="inisial"]').value.trim();
@@ -436,7 +469,7 @@ function openWa(kind, row, bedNo) {
   if (kind === "call") {
     pesan = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", mohon segera masuk ke ruang ICU untuk menerima penjelasan dari dokter/perawat jaga. Terima kasih.";
   } else {
-    pesan = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", " + jamBesukText() + " Mohon gunakan masker dan cuci tangan sebelum masuk, maksimal 1 orang pengunjung bergantian per pasien, dan dilarang foto/video. Terima kasih.";
+    pesan = "Yth. Bapak/Ibu keluarga pasien " + siapa + ", Jam besuk pukul 17.00-19.00 WIB. Jangan lupa menggunakan masker dan cuci tangan sebelum dan sesudah besuk. Jaga kesopanan saat bertanya kepada staf kami. Maksimal 1 orang pengunjung bergantian per pasien, dan dilarang foto/video. Terima kasih.";
   }
   window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(pesan), "_blank");
 }
@@ -508,15 +541,32 @@ async function loadPanggilanStatus() {
 // kartu (kolom "Kode bed" dihapus agar tidak dobel). Hanya kartu yang
 // inisialnya terisi yang disimpan, jadi kartu kosong tidak menjadi
 // pasien bayangan. Lencana status berwarna + avatar huruf inisial.
-// Status/ringkasan lama di luar daftar pilihan tetap tampil apa adanya.
+// Status lama di luar daftar pilihan tetap tampil apa adanya.
+// Ringkasan lama dipetakan ke wording v1.6.2; teks tak dikenal kosong.
 const STATUS_LIST = ["Kritis", "Stabil", "Membaik"];
 const STATUS_WARNA = { "Kritis": "merah", "Stabil": "hijau", "Membaik": "biru", "Dalam Perawatan": "biru", "Perlu Perhatian": "kuning", "Observasi": "abu", "Dalam pemantauan": "abu" };
 const RINGKASAN_LIST = [
-  "Dalam pemantauan ketat dan intensif",
-  "Dalam pemantauan kondisi stabil menggunakan alat bantu nafas",
-  "Dalam pemantauan kondisi stabil tanpa alat bantu nafas",
-  "Persiapan pindah ruangan"
+  "Dalam Perawatan Intensif & Pemantauan Ketat",
+  "Dalam Pemantauan, Masih Menggunakan Alat Bantu Napas",
+  "Dalam Pemantauan, Tanpa Alat Bantu Napas",
+  "Persiapan Pindah Ruangan"
 ];
+// Petakan nilai ringkasan tersimpan lama ke pilihan v1.6.2 terdekat.
+// Teks lain yang tidak dikenal menjadi kosong (perawat memilih ulang)
+// dan TIDAK ditampilkan sebagai pilihan tambahan di paling bawah.
+function petaRingkasan(v) {
+  const s = String(v || "").trim();
+  if (!s) return "";
+  if (RINGKASAN_LIST.indexOf(s) >= 0) return s;
+  const low = s.toLowerCase();
+  if (low === "dalam pemantauan ketat dan intensif") return RINGKASAN_LIST[0];
+  if (low === "dalam pemantauan kondisi stabil menggunakan alat bantu nafas") return RINGKASAN_LIST[1];
+  if (low === "dalam pemantauan kondisi stabil tanpa alat bantu nafas") return RINGKASAN_LIST[2];
+  if (low === "persiapan pindah ruangan") return RINGKASAN_LIST[3];
+  if (low.indexOf("obat-obatan") >= 0 && low.indexOf("alat bantu nafas") >= 0) return RINGKASAN_LIST[1];
+  if (low === "kondisi stabil, tanda vital dalam batas normal.") return RINGKASAN_LIST[2];
+  return "";
+}
 function hurufAvatar(inisial) {
   let s = String(inisial || "").trim();
   if (!s) return "🛏️";
@@ -596,15 +646,13 @@ function bedRow(i, p) {
   optKosong.value = "";
   optKosong.textContent = "— Pilih ringkasan —";
   selR.appendChild(optKosong);
-  const pilihanR = RINGKASAN_LIST.slice();
-  if (p.ringkasan && pilihanR.indexOf(p.ringkasan) < 0) pilihanR.push(p.ringkasan);
-  pilihanR.forEach((r) => {
+  RINGKASAN_LIST.forEach((r) => {
     const opt = document.createElement("option");
     opt.value = r;
     opt.textContent = r;
     selR.appendChild(opt);
   });
-  selR.value = esc(p.ringkasan);
+  selR.value = petaRingkasan(p.ringkasan);
   div.querySelector('[data-f="wa_keluarga"]').value = esc(p.wa_keluarga);
   div.querySelector('[data-f="kata_sandi_keluarga"]').value = esc(p.kata_sandi_keluarga);
   ["inisial", "kata_sandi_keluarga"].forEach((f) => {
@@ -1162,7 +1210,7 @@ app.post("/keluarga/buka", async (req, res) => {
     percobaanBuka.delete(kunci);
     res.json({
       ok: true,
-      hasil: cocok.map((p) => ({ bed_code: p.bed_code, inisial: p.inisial, status: p.status, ringkasan: p.ringkasan, warna: warnaStatus(p.status) }))
+      hasil: cocok.map((p) => ({ bed_code: p.bed_code, inisial: p.inisial, status: p.status, ringkasan: normalisasiRingkasan(p.ringkasan), warna: warnaStatus(p.status) }))
     });
   } catch {
     res.status(500).json({ ok: false, error: "Data tidak bisa dibaca. Coba lagi." });
@@ -1217,7 +1265,7 @@ app.post("/dashboard/save", async (req, res) => {
         bed_code: String(p.bed_code || "").slice(0, 20),
         inisial: String(p.inisial || "").slice(0, 20),
         status: String(p.status || "Stabil").slice(0, 30),
-        ringkasan: String(p.ringkasan || "").slice(0, 500),
+        ringkasan: normalisasiRingkasan(p.ringkasan),
         wa_keluarga: String(p.wa_keluarga || "").replace(/[^0-9+]/g, "").slice(0, 20),
         // Kata sandi keluarga (nama keluarga) untuk membuka kondisi di
         // halaman /keluarga. Hanya tersimpan di data.json + dashboard
